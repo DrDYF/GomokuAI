@@ -5,6 +5,7 @@
 #endif
 #ifdef GOMOKU_NEURAL
 #include "PolicyNet.h"
+#include "ValueNet.h"
 #endif
 #include <algorithm>
 #include <charconv>
@@ -21,6 +22,12 @@ struct NeuralAdapter final : RootPolicy {
     neural::PolicyNet net;
     bool infer(const Board& b,Stone s,std::array<float,225>& logits,std::chrono::steady_clock::time_point end,
                const std::atomic<bool>* cancel) const override { return net.infer(b,s,logits,end,cancel); }
+};
+struct ValueAdapter final : LeafValue {
+    neural::ValueNet net;
+    bool value(const Board& b,Stone s,float& out) const override {
+        return net.evaluate(b,s,out,neural::ValueNet::Clock::time_point::max());
+    }
 };
 #endif
 bool triple(const std::string& line, Point& p, int& field) {
@@ -40,13 +47,23 @@ int main(int argc,char** argv) {
     std::string profile;
 #ifdef GOMOKU_NEURAL
     NeuralAdapter adapter;
+    ValueAdapter valueAdapter;
     std::vector<char*> rest{argv[0]};
-    std::string path,mode;
+    std::string path,mode,valuePath;
+    int valueScale=0, valueMaxPly=64, valueShare=100;
+    bool valueSeen=false;
     for(int i=1;i<argc;i+=2) {
         if(i+1>=argc) return 2;
         const std::string key=argv[i];
         if(key=="--model" && path.empty()) path=argv[i+1];
         else if(key=="--nn" && mode.empty()) mode=argv[i+1];
+        else if(key=="--value-model" && valuePath.empty()) valuePath=argv[i+1];
+        else if(key=="--value-scale" && !valueSeen) {
+            if(!integer(argv[i+1],valueScale) || valueScale<0 || valueScale>1000000) return 2;
+            valueSeen=true;
+        }
+        else if(key=="--value-max-ply") { if(!integer(argv[i+1],valueMaxPly) || valueMaxPly<0 || valueMaxPly>64) return 2; }
+        else if(key=="--value-share") { if(!integer(argv[i+1],valueShare) || valueShare<1 || valueShare>100) return 2; }
         else { rest.push_back(argv[i]); rest.push_back(argv[i+1]); }
     }
     if((mode!="on" && mode!="off" && mode!="optional") || path.empty() ||
@@ -55,6 +72,14 @@ int main(int argc,char** argv) {
     const bool loaded=adapter.net.load(path);
     if(!loaded && mode!="optional") { std::cerr<<"invalid neural model\n"; return 2; }
     if(loaded && mode!="off") options.rootPolicy=&adapter;
+    // 估值网独立于策略开关：给了模型就必须能加载，scale=0 等价于关闭（同二进制对照用）。
+    if(!valuePath.empty() && !valueAdapter.net.load(valuePath)) { std::cerr<<"invalid value model\n"; return 2; }
+    if(valueAdapter.net.loaded() && valueScale>0) {
+        options.leafValue=&valueAdapter;
+        options.valueScale=valueScale;
+        options.valueMaxPly=valueMaxPly;
+        options.valueSharePercent=valueShare;
+    }
 #else
     if(!challenger::parse(argc,argv,options,profile)) return 2;
 #endif
@@ -131,7 +156,10 @@ int main(int argc,char** argv) {
 #ifdef GOMOKU_NEURAL
         std::cout<<"MESSAGE neural mode="<<mode<<" loaded="<<loaded<<" state="<<result.neuralState
                  <<" top="<<result.neuralMove.x<<','<<result.neuralMove.y<<" us="<<result.neuralMicros
-                 <<" picked="<<(result.neuralMove.isValid() && result.move==result.neuralMove)<<'\n';
+                 <<" picked="<<(result.neuralMove.isValid() && result.move==result.neuralMove)
+                 <<" value_scale="<<options.valueScale<<" value_calls="<<result.valueCalls
+                 <<" value_hits="<<result.valueCacheHits<<" value_skips="<<result.valueSkips
+                 <<" value_fail="<<result.valueFailures<<" value_us="<<result.valueMicros<<'\n';
 #endif
 #ifdef CHALLENGER_BUILD
         std::cout<<"MESSAGE challenger profile="<<profile<<" depth_cap="<<options.maxDepth

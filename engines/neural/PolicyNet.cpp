@@ -71,8 +71,12 @@ bool PolicyNet::load(std::istream& bytes) {
 }
 
 bool PolicyNet::parse(std::istream& bytes,Params& out) {
+    return parseBlob(bytes,"GMPOL001",out);
+}
+
+bool PolicyNet::parseBlob(std::istream& bytes,const char* expected,Params& out) {
     char magic[8];
-    if(!bytes.read(magic,sizeof(magic)) || std::memcmp(magic,"GMPOL001",sizeof(magic))!=0) return false;
+    if(!bytes.read(magic,sizeof(magic)) || std::memcmp(magic,expected,sizeof(magic))!=0) return false;
     std::array<unsigned char,4*ParamCount> data;
     if(!bytes.read(reinterpret_cast<char*>(data.data()),data.size()) ||
        bytes.peek()!=std::char_traits<char>::eof() || bytes.bad()) return false;
@@ -99,10 +103,14 @@ bool PolicyNet::acceptable(const Params& params) {
 }
 
 bool PolicyNet::write(const std::filesystem::path& path,const Params& params) {
+    return writeBlob(path,"GMPOL001",params);
+}
+
+bool PolicyNet::writeBlob(const std::filesystem::path& path,const char* magic,const Params& params) {
     if(!acceptable(params)) return false;
     std::error_code ec;
     if(std::filesystem::exists(path,ec) || ec) return false;
-    std::string blob="GMPOL001";
+    std::string blob(magic,8);
     for(float v:params) {
         std::uint32_t bits;
         std::memcpy(&bits,&v,sizeof(bits));

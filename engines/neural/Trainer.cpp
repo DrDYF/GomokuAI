@@ -63,14 +63,15 @@ bool writeNew(const std::filesystem::path& path,const std::string& text) {
     return static_cast<bool>(out);
 }
 
-// 重放棋谱：任何非法着、中途已成五或终局都拒绝，与 Python 的 Position 校验同义。
+}
+
+// 与 Python 的 Position 校验同义。
 bool replay(const std::vector<Point>& moves,Board& board) {
     board.reset();
     for(Point p:moves) {
         if(!p.isValid() || board.checkWin()!=Stone::Empty || !board.place(p,board.getCurrentPlayer())) return false;
     }
     return board.checkWin()==Stone::Empty;
-}
 }
 
 std::string canonicalKey(const std::vector<Point>& moves) {
@@ -226,9 +227,18 @@ bool loadDataset(const std::filesystem::path& dir,Dataset& out,std::string& erro
 }
 
 bool splitDataset(const Dataset& data,std::uint64_t seed,double fraction,Split& out,std::string& error) {
+    std::vector<const std::string*> families;
+    std::vector<const std::vector<Point>*> histories;
+    for(const auto& s:data.rows) { families.push_back(&s.family); histories.push_back(&s.history); }
+    return splitRows(families,histories,seed,fraction,out,error);
+}
+
+bool splitRows(const std::vector<const std::string*>& families,const std::vector<const std::vector<Point>*>& histories,
+               std::uint64_t seed,double fraction,Split& out,std::string& error) {
     if(!(fraction>0 && fraction<1)) { error="验证比例应在 0 与 1 之间"; return false; }
+    if(families.size()!=histories.size()) { error="切分输入长度不一致"; return false; }
     std::map<std::string,std::string> parent;
-    for(const auto& s:data.rows) parent.emplace(s.family,s.family);
+    for(const auto* f:families) parent.emplace(*f,*f);
     std::function<std::string(const std::string&)> find=[&](const std::string& k) {
         std::string root=k;
         while(parent[root]!=root) root=parent[root];
@@ -236,10 +246,10 @@ bool splitDataset(const Dataset& data,std::uint64_t seed,double fraction,Split& 
         return root;
     };
     std::map<std::string,std::string> owners;
-    for(const auto& s:data.rows) {
-        const auto [it,fresh]=owners.emplace(canonicalKey(s.history),s.family);
+    for(std::size_t r=0;r<families.size();++r) {
+        const auto [it,fresh]=owners.emplace(canonicalKey(*histories[r]),*families[r]);
         if(fresh) continue;
-        auto a=find(it->second), b=find(s.family);
+        auto a=find(it->second), b=find(*families[r]);
         if(a>b) std::swap(a,b);
         parent[b]=a;
     }
@@ -255,8 +265,8 @@ bool splitDataset(const Dataset& data,std::uint64_t seed,double fraction,Split& 
     std::set<std::string> valid(ids.begin(),ids.begin()+nv);
     Split split;
     for(std::size_t i=0;i<ids.size();++i) (i<nv ? split.validGroups : split.trainGroups).push_back(components[ids[i]]);
-    for(std::size_t i=0;i<data.rows.size();++i)
-        (valid.count(find(data.rows[i].family)) ? split.valid : split.train).push_back(i);
+    for(std::size_t i=0;i<families.size();++i)
+        (valid.count(find(*families[i])) ? split.valid : split.train).push_back(i);
     out=std::move(split);
     return true;
 }
@@ -280,10 +290,15 @@ double lossAndGradient(const PolicyNet::Params& params,const PolicyNet::Input& i
     const double loss=top+std::log(sum)-dot;
     if(prob) *prob=p;
     if(!grad) return loss;
-    Gradient& g=*grad;
-    const float* w=params.data();
     std::array<double,Cells> dz{};
     for(int i=0;i<Cells;++i) if(legal[i]) dz[i]=p[i]-target[i];
+    backprop(params,input,act,dz,*grad);
+    return loss;
+}
+
+void backprop(const PolicyNet::Params& params,const PolicyNet::Input& input,const PolicyNet::Activations& act,
+              const std::array<double,Cells>& dz,Gradient& g) {
+    const float* w=params.data();
     std::vector<double> dh2(PolicyNet::Channels*Cells,0.0), dh1(PolicyNet::Channels*Cells,0.0);
     for(int o=0;o<8;++o) {
         double gw=0;
@@ -335,7 +350,6 @@ double lossAndGradient(const PolicyNet::Params& params,const PolicyNet::Input& i
             }
         }
     }
-    return loss;
 }
 bool evaluate(const PolicyNet::Params& params,const Dataset& data,const std::vector<std::size_t>& rows,
               Metrics& out,std::string& error) {

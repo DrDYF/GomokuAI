@@ -31,6 +31,9 @@ public:
     static bool parse(std::istream& bytes,Params& out);
     // 拒绝覆盖已有文件，也拒绝写出 load 不肯接受的权重。
     static bool write(const std::filesystem::path& path,const Params& params);
+    // 策略与估值共用 float32 小端布局；魔数不同，防止把一种权重误当另一种加载。
+    static bool parseBlob(std::istream& bytes,const char* magic,Params& out);
+    static bool writeBlob(const std::filesystem::path& path,const char* magic,const Params& params);
     static bool acceptable(const Params& params);
     static bool encode(const Board& board,Stone side,Input& input);
     static bool forward(const Params& params,const Input& input,Activations& act,Logits& logits,

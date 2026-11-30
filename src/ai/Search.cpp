@@ -84,7 +84,19 @@ SearchResult Searcher::search(const Board& board,Stone color,int timeLimitMs,con
     options_.quiescenceDepth=std::clamp(options_.quiescenceDepth,0,8);
     const int leafMode=options_.quiescence ? options_.quiescenceDepth+(options_.threatEvasion?16:0) : -1;
     const int reductionLimit=options_.reduceQuiet ? std::clamp(options_.reductionLimit,0,2) : 0;
-    if(leafMode!=ttQuiescenceDepth_ || ttReduction_!=options_.reduceQuiet || ttReductionLimit_!=reductionLimit) {
+    bool leafChanged=false;
+#ifdef GOMOKU_NEURAL
+    if(options_.valueScale<=0) options_.leafValue=nullptr;
+    const LeafValue* model=options_.leafValue;
+    const int scale=model ? options_.valueScale : 0, maxPly=model ? options_.valueMaxPly : 0;
+    leafChanged=model!=ttValueModel_ || scale!=ttValueScale_ || maxPly!=ttValueMaxPly_;
+    ttValueModel_=model; ttValueScale_=scale; ttValueMaxPly_=maxPly;
+    if(model!=cachedModel_) { valueCache_.assign(model ? (1u<<16) : 0u,ValueSlot{}); cachedModel_=model; }
+    valueCalls_=valueHits_=valueFailures_=valueSkips_=valueMicros_=0;
+    searchStart_=std::chrono::steady_clock::now();
+#endif
+    if(leafChanged || leafMode!=ttQuiescenceDepth_ || ttReduction_!=options_.reduceQuiet ||
+       ttReductionLimit_!=reductionLimit) {
         tt_.clear();
         ttQuiescenceDepth_=leafMode;
         ttReduction_=options_.reduceQuiet;
@@ -223,8 +235,48 @@ SearchResult Searcher::search(const Board& board,Stone color,int timeLimitMs,con
     result.quiescenceNodes=stats_.quiescenceNodes;
     result.reducedProbes=stats_.reducedProbes;
     result.verifiedProbes=stats_.verifiedProbes;
+#ifdef GOMOKU_NEURAL
+    result.valueCalls=valueCalls_; result.valueCacheHits=valueHits_; result.valueFailures=valueFailures_;
+    result.valueSkips=valueSkips_; result.valueMicros=valueMicros_;
+#endif
     if(cancel_ && cancel_->load()) { result.move=Point{}; result.status=SearchStatus::Cancelled; }
     return result;
+}
+int Searcher::leafScore(Board& board,Stone color,int ply) {
+    constexpr int Bound=SearchScore::Mate/2;
+    const int classic=std::clamp(evaluator_.evaluate(board,color),-Bound,Bound);
+#ifdef GOMOKU_NEURAL
+    const LeafValue* model=options_.leafValue;
+    if(!model || ply>options_.valueMaxPly) return classic;
+    using Clock=std::chrono::steady_clock;
+    const Point last=board.getLastMove();
+    // 编码含最后一手平面，键里也要带上，否则同盘不同末手会读到别人的分。
+    std::uint64_t key=board.getHash()^(color==Stone::White ? 0x9e3779b97f4a7c15ULL : 0ULL);
+    key^=(static_cast<std::uint64_t>(last.isValid() ? last.y*15+last.x+1 : 0)+1)*0xbf58476d1ce4e5b9ULL;
+    key|=1;
+    ValueSlot& slot=valueCache_[key&(valueCache_.size()-1)];
+    float v=0;
+    if(slot.used && slot.key==key) { v=slot.value; ++valueHits_; }
+    else {
+        const auto now=Clock::now();
+        const long long spent=std::chrono::duration_cast<std::chrono::microseconds>(now-searchStart_).count();
+        if(valueMicros_*100>static_cast<long long>(options_.valueSharePercent)*std::max(1LL,spent)) {
+            ++valueSkips_;
+            return classic;
+        }
+        const bool ok=model->value(board,color,v) && std::isfinite(v);
+        valueMicros_+=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-now).count();
+        ++valueCalls_;
+        if(!ok) { ++valueFailures_; return classic; }
+        slot={key,v,true};
+    }
+    const long long mixed=static_cast<long long>(classic)+
+        static_cast<long long>(std::llround(static_cast<double>(v)*options_.valueScale));
+    return static_cast<int>(std::clamp<long long>(mixed,-Bound,Bound));
+#else
+    (void)ply;
+    return classic;
+#endif
 }
 int Searcher::quiesce(Board& board,Stone color,int alpha,int beta,int ply,int remaining) {
     ++stats_.quiescenceNodes;
@@ -241,7 +293,7 @@ int Searcher::quiesce(Board& board,Stone color,int alpha,int beta,int ply,int re
     const auto candidates=collectQuiescentScores(board,evaluator_,candidateScores);
     if(expired()) return 0;
     if(candidates.empty())
-        return std::clamp(evaluator_.evaluate(board,color),-SearchScore::Mate/2,SearchScore::Mate/2);
+        return leafScore(board,color,ply);
 
     std::vector<Point> ownWins;
     std::vector<Point> opponentWins;
@@ -269,7 +321,7 @@ int Searcher::quiesce(Board& board,Stone color,int alpha,int beta,int ply,int re
         ++stats_.forcedBlocks;
         int value;
         if(remaining>0 && ply<63) value=-quiesce(board,opponent,-beta,-alpha,ply+1,remaining-1);
-        else value=-std::clamp(evaluator_.evaluate(board,opponent),-SearchScore::Mate/2,SearchScore::Mate/2);
+        else value=-leafScore(board,opponent,ply+1);
         board.undo(); evaluator_.unmakeMove();
         return value;
     }
@@ -278,7 +330,7 @@ int Searcher::quiesce(Board& board,Stone color,int alpha,int beta,int ply,int re
     if(options_.threatEvasion) for(Point move:candidates) {
         if(evaluator_.moveThreats(board,move)[1-ownIndex].decisiveThreat()) mustEvade=true;
     }
-    const int standPat=std::clamp(evaluator_.evaluate(board,color),-SearchScore::Mate/2,SearchScore::Mate/2);
+    const int standPat=leafScore(board,color,ply);
     if(remaining<=0 || ply>=63) return standPat;
     if(mustEvade) {
         // No fictitious pass when the opponent can create a decisive four.
@@ -318,7 +370,7 @@ int Searcher::negamax(Board& board,Stone color,int depth,int alpha,int beta,int 
     if(depth<=0) {
         if(options_.quiescence) return quiesce(board,color,alpha,beta,ply,options_.quiescenceDepth);
         ++nodes_;
-        return std::clamp(evaluator_.evaluate(board,color),-SearchScore::Mate/2,SearchScore::Mate/2);
+        return leafScore(board,color,ply);
     }
     ++nodes_;
     const bool staged=!options_.initiativePicker && options_.defendOpenFour;

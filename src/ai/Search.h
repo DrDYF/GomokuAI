@@ -29,6 +29,12 @@ struct RootPolicy {
 protected:
     ~RootPolicy()=default;
 };
+// 叶节点估值：返回轮到 side 走时 side 的胜负期望 (-1,1)；失败时搜索回退经典分。
+struct LeafValue {
+    virtual bool value(const Board&,Stone side,float& out) const=0;
+protected:
+    ~LeafValue()=default;
+};
 #endif
 struct SearchResult {
     Point move;
@@ -52,6 +58,7 @@ struct SearchResult {
     Point neuralMove;
     const char* neuralState="bypass";
     long long neuralMicros=0;
+    long long valueCalls=0, valueCacheHits=0, valueFailures=0, valueSkips=0, valueMicros=0;
 #endif
 };
 struct SearchOptions {
@@ -80,6 +87,12 @@ struct SearchOptions {
     bool captureRoot=false;
 #ifdef GOMOKU_NEURAL
     const RootPolicy* rootPolicy=nullptr;
+    // 叶分 = 经典分 + valueScale*网络值；valueScale=0 时不调用网络，与经典搜索逐位相同。
+    const LeafValue* leafValue=nullptr;
+    int valueScale=0;
+    int valueMaxPly=64;
+    // 网络累计耗时超过已用搜索时间的这一百分比后，其余叶节点暂用经典分，防止深度塌缩到个位。
+    int valueSharePercent=100;
 #endif
 #ifdef GOMOKU_ROOT_TRACE
     RootTrace* rootTrace=nullptr;
@@ -107,6 +120,7 @@ private:
     friend struct SearchRegression;
     int negamax(Board& board,Stone color,int depth,int alpha,int beta,int ply);
     int quiesce(Board& board,Stone color,int alpha,int beta,int ply,int remaining);
+    int leafScore(Board& board,Stone color,int ply);
     int childScore(Board& board,Stone color,int depth,int alpha,int beta,int ply,bool first);
     void orderMoves(const Board& board,std::vector<Point>& moves,Stone color,int ply,Point ttMove,
                     bool generated=false,const MoveMask* priority=nullptr,
@@ -128,4 +142,15 @@ private:
     int ttReductionLimit_=0;
     std::array<std::array<Point,2>,64> killers_{};
     std::array<std::array<int,225>,2> history_{};
+#ifdef GOMOKU_NEURAL
+    // 估值只依赖盘面、行动方和最后一手（编码含最后一手平面），跨搜索可复用；换模型时清空。
+    struct ValueSlot { std::uint64_t key=0; float value=0; bool used=false; };
+    std::vector<ValueSlot> valueCache_;
+    const LeafValue* cachedModel_=nullptr;
+    long long valueCalls_=0, valueHits_=0, valueFailures_=0, valueSkips_=0, valueMicros_=0;
+    std::chrono::steady_clock::time_point searchStart_;
+    // 叶分口径变了，旧置换表分数界就不再可比。
+    const LeafValue* ttValueModel_=nullptr;
+    int ttValueScale_=0, ttValueMaxPly_=0;
+#endif
 };

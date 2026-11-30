@@ -32,6 +32,11 @@ struct Split {
 };
 // 同一盘面出现在不同家族时整组并到一侧，验证集不能靠换着序泄漏训练局面。
 bool splitDataset(const Dataset& data,std::uint64_t seed,double fraction,Split& out,std::string& error);
+// 策略与估值数据共用的切分：只看每行的家族与棋谱，保证两种网络的防泄漏口径一致。
+bool splitRows(const std::vector<const std::string*>& families,const std::vector<const std::vector<Point>*>& histories,
+               std::uint64_t seed,double fraction,Split& out,std::string& error);
+// 任何非法着、中途已成五或终局都拒绝。
+bool replay(const std::vector<Point>& moves,Board& board);
 
 // 标准库分布的输出因实现而异；固定算法才能保证同一 seed 在不同编译器上得到同一权重。
 class Rng {
@@ -53,6 +58,9 @@ void initialize(std::uint64_t seed,PolicyNet::Params& params);
 // 软目标交叉熵，只在空点上做 softmax；grad 非空时累加（不清零）该样本的梯度。
 double lossAndGradient(const PolicyNet::Params& params,const PolicyNet::Input& input,const Target& target,
                        Gradient* grad,std::array<double,PolicyNet::Cells>* prob=nullptr);
+// 从每格输出的梯度反传到全部参数（累加）；估值网与策略网共用同一主干，梯度只写一份。
+void backprop(const PolicyNet::Params& params,const PolicyNet::Input& input,const PolicyNet::Activations& act,
+              const std::array<double,PolicyNet::Cells>& dz,Gradient& grad);
 
 struct Metrics {
     double crossEntropy=0, klTeacherStudent=0, teacherTop1=0, teacherTop3=0, uniformLegalCrossEntropy=0;
