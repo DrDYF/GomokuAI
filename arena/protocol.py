@@ -6,6 +6,7 @@ import socket
 import subprocess
 import threading
 import time
+from .opponents import gomokuai_settings
 
 
 class ProtocolError(RuntimeError):
@@ -117,6 +118,7 @@ class PBrain:
 class JsonBrain:
     def __init__(self, profile, directory, label, ms):
         self.ms = ms
+        self.settings=gomokuai_settings(profile.get("preset","legacy-no-book"),ms)
         self.trace = (directory/f"{label}.wire.jsonl").open("x", encoding="utf-8")
         self.raw = (directory/f"{label}.stderr").open("xb")
         self.s = self.p = None
@@ -178,10 +180,8 @@ class JsonBrain:
     def move(self, history, deadline):
         grid = [[0]*15 for _ in range(15)]
         for i,(x,y) in enumerate(history): grid[y][x] = 1+i%2
-        seconds = self.ms/1000
         msg = dict(type="compute",id=len(history)+1,board=grid,player=1+len(history)%2,rules="free",
-                   time_limit=seconds,reserve_sec=min(.05,seconds/10),vcf_budget=seconds*.1,
-                   qply=16,max_depth=40,enhanced=1,lmr=1,extend=1,proof_mode=0,book=0)
+                   **self.settings)
         data,at,raw = self.ask(msg,deadline)
         if data.get("type")!="move" or data.get("id")!=msg["id"] or not all(
             type(data.get(k)) is int for k in ("x","y","idx")) or data["idx"]!=data["x"]*15+data["y"]:

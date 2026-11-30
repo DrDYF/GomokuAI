@@ -13,7 +13,7 @@
 class App {
 public:
     static constexpr int DefaultThinkSeconds=60;
-    explicit App(int aiBudgetMs=DefaultThinkSeconds*1000);
+    explicit App(int aiBudgetMs=DefaultThinkSeconds*1000,SearchOptions searchOptions={},std::string engineName="local");
     ~App();
     void run();
 private:
@@ -45,4 +45,6 @@ private:
     SearchResult lastSearch_;
     GameRecordWriter record_;
     const int aiBudgetMs_;
+    const SearchOptions searchOptions_;
+    const std::string engineName_;
 };

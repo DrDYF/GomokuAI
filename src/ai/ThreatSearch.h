@@ -16,7 +16,8 @@ public:
     using Clock=std::chrono::steady_clock;
     explicit ThreatSearch(Evaluator& evaluator):eval_(evaluator) {}
     ThreatResult run(const Board& source,Stone attacker,int attacks,int work,
-                     Clock::time_point deadline,const std::atomic<bool>* cancel);
+                     Clock::time_point deadline,const std::atomic<bool>* cancel,
+                     bool attack=true,bool defense=true);
 private:
     int prove(Board& b,vcf_detail::WinningPoints& points,Stone attacker,int attacks,Point& best);
     int afterAttack(Board& b,vcf_detail::WinningPoints& points,Stone attacker,int attacks);

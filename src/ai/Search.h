@@ -6,12 +6,22 @@
 #include <chrono>
 #include <atomic>
 #include <array>
+#include <vector>
 #ifdef GOMOKU_ROOT_TRACE
 #include "RootTrace.h"
 #endif
 
 enum class SearchReason { Normal, Opening, ImmediateWin, ForcedDefense, MultipleThreatLoss, Fallback, VCFProof, ThreatProof };
 enum class SearchStatus { Unavailable, Move, Terminal, Cancelled, NoLegalMove, Error };
+struct CompletedIteration {
+    int depth;
+    Point move;
+    int score;
+    long long nodes, micros;
+};
+struct RootAssessment { Point move; int value; bool upperBound; };
+using IterationStop=bool(*)(long long,long long,long long,long long,long long);
+using QuietReduction=int(*)(int,int);
 struct SearchResult {
     Point move;
     int score=0;
@@ -25,6 +35,11 @@ struct SearchResult {
     long long elapsedMs=0; // 由调用方填写的墙钟耗时，用于棋谱
     long long threatNodes=0, threatWork=0;
     bool threatRestricted=false;
+    bool predictedStop=false;
+    long long reducedProbes=0, verifiedProbes=0, threatMicros=0;
+    int provenPlies=0;
+    std::vector<CompletedIteration> completed;
+    std::vector<RootAssessment> lastRoot;
 };
 struct SearchOptions {
     int maxDepth=10;
@@ -44,6 +59,12 @@ struct SearchOptions {
     bool defendOpenFour=false;
     bool initiativePicker=false; // 开启后由同一提名器负责根部和内层，不叠加旧候选补丁。
     bool hybridTactics=false;
+    bool proveAttack=false, filterDefense=false;
+    int threatMs=500;
+    IterationStop stopBeforeNext=nullptr;
+    QuietReduction reduceQuiet=nullptr;
+    int reductionLimit=2;
+    bool captureRoot=false;
 #ifdef GOMOKU_ROOT_TRACE
     RootTrace* rootTrace=nullptr;
 #endif
@@ -58,6 +79,7 @@ struct SearchStats {
     long long tacticalPriorityFirst=0;
     long long threatEvasions=0, forcedPrunes=0;
     long long initiativeNodes=0, forkResponseNodes=0;
+    long long reducedProbes=0, verifiedProbes=0;
 };
 class Searcher {
 public:
@@ -86,6 +108,8 @@ private:
     SearchOptions options_;
     SearchStats stats_;
     int ttQuiescenceDepth_=-1;
+    QuietReduction ttReduction_=nullptr;
+    int ttReductionLimit_=0;
     std::array<std::array<Point,2>,64> killers_{};
     std::array<std::array<int,225>,2> history_{};
 };

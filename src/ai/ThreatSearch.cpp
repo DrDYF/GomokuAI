@@ -159,7 +159,7 @@ int ThreatSearch::prove(Board& b,vcf_detail::WinningPoints& points,Stone attacke
 }
 
 ThreatResult ThreatSearch::run(const Board& source,Stone attacker,int attacks,int work,
-                               Clock::time_point deadline,const std::atomic<bool>* cancel) {
+                               Clock::time_point deadline,const std::atomic<bool>* cancel,bool attack,bool defense) {
     result_={};
     deadline_=deadline;
     cancel_=cancel;
@@ -168,17 +168,19 @@ ThreatResult ThreatSearch::run(const Board& source,Stone attacker,int attacks,in
     Board b=source;
     vcf_detail::WinningPoints points(b);
     // 先交付可严格证明的根部排除项；即使后续主动证明超时，也不丢这些事实。
-    if(points.find(attacker).none() && points.find(other(attacker)).none()) {
+    if(defense && points.find(attacker).none() && points.find(other(attacker)).none()) {
         auto f=againstForks(launches(b,other(attacker)));
         if(f.found) {
             addCounters(f,launches(b,attacker));
-            result_.defenses=f.defense;
+            if(Clock::now()<deadline_ && !(cancel_ && cancel_->load()))
+                result_.defenses=f.defense;
         }
     }
-    result_.matePlies=prove(b,points,attacker,std::clamp(attacks,0,12),result_.win);
+    if(attack) result_.matePlies=prove(b,points,attacker,std::clamp(attacks,0,12),result_.win);
     if(Clock::now()>=deadline_ || (cancel_ && cancel_->load())) {
         result_.win={};
         result_.matePlies=0;
     }
+    if(cancel_ && cancel_->load()) result_.defenses.reset();
     return result_;
 }

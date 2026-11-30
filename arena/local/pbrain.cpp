@@ -1,5 +1,8 @@
 #include "ai/AIEngine.h"
 #include "ai/SearchText.h"
+#ifdef CHALLENGER_BUILD
+#include "Policy.h"
+#endif
 #include <algorithm>
 #include <charconv>
 #include <chrono>
@@ -23,10 +26,15 @@ bool integer(const std::string& s,int& value) {
 }
 int main(int argc,char** argv) {
     SearchOptions options;
+#ifdef CHALLENGER_BUILD
+    std::string profile;
+    if(!challenger::parse(argc,argv,options,profile)) return 2;
+#else
     if(argc==2 && std::string(argv[1])=="--threat") {
         options.hybridTactics=true;
         options.vcfMaxAttackMoves=6;
     } else if(argc!=1) return 2;
+#endif
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
     int ms=60000;
@@ -34,7 +42,14 @@ int main(int argc,char** argv) {
     for(std::string line;std::getline(std::cin,line);) {
         if(!line.empty() && line.back()=='\r') line.pop_back();
         if(line=="END") break;
-        if(line=="ABOUT") { std::cout<<"name=\"GomokuAI-local\",version=\"1\"\n"<<std::flush; continue; }
+        if(line=="ABOUT") {
+#ifdef CHALLENGER_BUILD
+            std::cout<<"name=\"GomokuAI-challenger-"<<profile<<"\",version=\"1\"\n";
+#else
+            std::cout<<"name=\"GomokuAI-local\",version=\"1\"\n";
+#endif
+            std::cout<<std::flush; continue;
+        }
         if(line=="START 15" || (line=="RESTART" && engine)) {
             engine=std::make_unique<AIEngine>();
             std::cout<<"OK\n"<<std::flush; continue;
@@ -80,6 +95,23 @@ int main(int argc,char** argv) {
         const auto result=engine->think(board,ms,nullptr,options);
         const auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now()-start).count();
+#ifdef CHALLENGER_BUILD
+        std::cout<<"MESSAGE challenger profile="<<profile<<" depth_cap="<<options.maxDepth
+                 <<" lmr_max="<<(options.reduceQuiet?options.reductionLimit:0)<<" threat_ms="<<options.threatMs
+                 <<" reduced="<<result.reducedProbes
+                 <<" verified="<<result.verifiedProbes<<" soft_stop="<<result.predictedStop
+                 <<" threat_us="<<result.threatMicros<<" threat_work="<<result.threatWork
+                 <<" filter="<<result.threatRestricted<<" mate_plies="<<result.provenPlies<<" layers=";
+        for(const auto& layer:result.completed)
+            std::cout<<layer.depth<<':'<<layer.micros<<':'<<layer.nodes<<':'<<layer.move.x<<','
+                     <<layer.move.y<<':'<<layer.score<<';';
+        if(options.captureRoot) {
+            std::cout<<" root=";
+            for(const auto& r:result.lastRoot)
+                std::cout<<r.move.x<<','<<r.move.y<<':'<<r.value<<':'<<(r.upperBound?"upper":"exact")<<';';
+        }
+        std::cout<<'\n';
+#endif
         if(result.status!=SearchStatus::Move || !result.move.isValid() || board.at(result.move)!=Stone::Empty)
             std::cout<<"ERROR engine returned no legal move\n";
         else std::cout<<"MESSAGE local "<<result.depth<<' '<<result.nodes<<' '<<elapsed<<' '

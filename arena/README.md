@@ -1,5 +1,7 @@
 # 对局与裁判
 
+当前主目标请用 `gomokuai-top`，不是旧无库 `gomokuai`。开局建池、赛前冻结、换色计分和败局按手还原的完整命令见[挑战者与学生任务书](../docs/挑战者与学生任务书.md)。
+
 `profiles.json` 中 `local` 直接调用与 GUI 相同的 C++ 棋盘和 `AIEngine`。`local-threat` 使用相同二进制，显式开启仓内已有的 `ThreatSearch`、最多六个进攻回合；它用本方主搜收尾，**不是**旧教学仓的 Rapfi 融合后端。它是比较对象，不是默认升级。`rapfi` 和 `gomokuai` 是独立的 CPU 对手。KataGomo 无 CPU 赛程入口。
 
 ```powershell

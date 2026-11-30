@@ -80,9 +80,12 @@ SearchResult Searcher::search(const Board& board,Stone color,int timeLimitMs,con
 #endif
     options_.quiescenceDepth=std::clamp(options_.quiescenceDepth,0,8);
     const int leafMode=options_.quiescence ? options_.quiescenceDepth+(options_.threatEvasion?16:0) : -1;
-    if(leafMode!=ttQuiescenceDepth_) {
+    const int reductionLimit=options_.reduceQuiet ? std::clamp(options_.reductionLimit,0,2) : 0;
+    if(leafMode!=ttQuiescenceDepth_ || ttReduction_!=options_.reduceQuiet || ttReductionLimit_!=reductionLimit) {
         tt_.clear();
         ttQuiescenceDepth_=leafMode;
+        ttReduction_=options_.reduceQuiet;
+        ttReductionLimit_=reductionLimit;
     }
     killers_={}; history_={};
     deadline_=plan ? plan->deadline : std::chrono::steady_clock::now()+std::chrono::milliseconds(std::max(1,timeLimitMs));
@@ -113,7 +116,23 @@ SearchResult Searcher::search(const Board& board,Stone color,int timeLimitMs,con
     if(candidates.empty()) { result.status=SearchStatus::NoLegalMove; return result; }
     result.move=candidates.front(); result.status=SearchStatus::Move;
     evaluator_.beginPosition(board);
+    using Clock=std::chrono::steady_clock;
+    const auto micros=[](Clock::duration d){return std::chrono::duration_cast<std::chrono::microseconds>(d).count();};
+    const auto mainStart=Clock::now();
+    std::vector<RootAssessment> pendingRoot;
+    if(options_.captureRoot) pendingRoot.reserve(candidates.size());
     for(int depth=1;depth<=std::clamp(options_.maxDepth,1,60) && !expired();++depth) {
+        const auto layerStart=options_.stopBeforeNext ? Clock::now() : mainStart;
+        const auto priorNodes=nodes_+stats_.quiescenceNodes;
+        if(options_.stopBeforeNext && !result.completed.empty()) {
+            const auto& last=result.completed.back();
+            const auto previous=result.completed.size()>1 ? result.completed[result.completed.size()-2].nodes : 0;
+            if(options_.stopBeforeNext(previous,last.nodes,last.micros,micros(layerStart-mainStart),
+                                       micros(deadline_-layerStart))) {
+                result.predictedStop=true;
+                break;
+            }
+        }
         if(options_.rootOrdering) {
             auto previous=std::find(candidates.begin(),candidates.end(),result.move);
             if(previous!=candidates.end()) std::rotate(candidates.begin(),previous,previous+1);
@@ -122,6 +141,7 @@ SearchResult Searcher::search(const Board& board,Stone color,int timeLimitMs,con
         if(options_.rootTrace) options_.rootTrace->begin(depth,candidates);
 #endif
         Board position=board;
+        pendingRoot.clear();
         int alpha=-INF,beta=INF,score=-INF;
         Point best=candidates.front(); bool first=true;
         for(Point move:candidates) {
@@ -139,14 +159,20 @@ SearchResult Searcher::search(const Board& board,Stone color,int timeLimitMs,con
             if(options_.rootTrace) options_.rootTrace->returned(value);
 #endif
             first=false;
+            if(options_.captureRoot) pendingRoot.push_back({move,value,value<=alpha});
             if(value>score) { score=value; best=move; }
             alpha=std::max(alpha,value);
         }
-        if(timeUp_) break;
+        // 末个子节点返回和回滚也会花时间；截止之后不发布这一层。
+        if(expired()) break;
 #ifdef GOMOKU_ROOT_TRACE
         if(options_.rootTrace) options_.rootTrace->commit();
 #endif
         result.move=best; result.score=score; result.depth=depth;
+        if(options_.captureRoot) result.lastRoot.swap(pendingRoot);
+        if(options_.stopBeforeNext)
+            result.completed.push_back({depth,best,score,nodes_+stats_.quiescenceNodes-priorNodes,
+                                         micros(Clock::now()-layerStart)});
         // Only an immediate win or a next-turn double winning point is exact
         // at the root. Longer mate scores come from capped candidate search;
         // keep deepening to allow omitted defensive resources to surface.
@@ -155,6 +181,8 @@ SearchResult Searcher::search(const Board& board,Stone color,int timeLimitMs,con
     }
     result.nodes=nodes_+stats_.quiescenceNodes;
     result.quiescenceNodes=stats_.quiescenceNodes;
+    result.reducedProbes=stats_.reducedProbes;
+    result.verifiedProbes=stats_.verifiedProbes;
     if(cancel_ && cancel_->load()) { result.move=Point{}; result.status=SearchStatus::Cancelled; }
     return result;
 }
@@ -288,6 +316,9 @@ int Searcher::negamax(Board& board,Stone color,int depth,int alpha,int beta,int 
     const int own=color==Stone::Black?0:1;
     const bool generated=&moveGen_.evaluator_==&evaluator_;
     std::vector<Point> blocks;
+    MoveMask quiet;
+    bool allowReduction=options_.reduceQuiet && options_.pvs && ply>=2 && depth>=4 &&
+                        beta==alpha+1 && phase==InitiativePhase::Ordinary && priority.none();
     for(Point move:moves) {
         const auto& scores=generated ? evaluator_.readGeneratedAnalysis(board,move) : evaluator_.analyzeMove(board,move);
         if(scores[own].score>=ShapeScore::FIVE) {
@@ -295,6 +326,12 @@ int Searcher::negamax(Board& board,Stone color,int depth,int alpha,int beta,int 
             return SearchScore::Mate-(ply+1);
         }
         if(scores[1-own].score>=ShapeScore::FIVE) blocks.push_back(move);
+        if(allowReduction) {
+            const auto& enemy=scores[1-own];
+            if(enemy.openFours || enemy.fours>1 || (enemy.fours && enemy.threes)) allowReduction=false;
+            else if(!enemy.fours && !enemy.threes && !scores[own].fours && !scores[own].threes)
+                quiet.set(move.y*15+move.x);
+        }
         if(options_.initiativePicker && (scores[own].openFours || scores[own].fours>1))
             priority.set(move.y*BoardConst::SIZE+move.x);
     }
@@ -311,12 +348,27 @@ int Searcher::negamax(Board& board,Stone color,int depth,int alpha,int beta,int 
     tt_.probe(hash,0,ttScore,ttMove,ttFlag,ply);
     orderMoves(board,moves,color,ply,ttMove,generated,priority.any() ? &priority : nullptr,phase);
     int bestScore=-INF; Point bestMove=moves.front(); bool first=true;
+    int ordinal=-1;
     for(Point move:moves) {
+        ++ordinal;
         if(expired()) return 0;
         if(!board.place(move,color)) continue;
         evaluator_.makeMove(board,move);
         Stone opponent=color==Stone::Black?Stone::White:Stone::Black;
-        int score=childScore(board,opponent,depth-1,alpha,beta,ply+1,first);
+        const bool eligible=allowReduction && !first && blocks.empty() && move!=ttMove &&
+            quiet.test(move.y*15+move.x) && (ply>=64 || (move!=killers_[ply][0] && move!=killers_[ply][1]));
+        const int reduction=eligible ? std::clamp(options_.reduceQuiet(depth-1,ordinal),0,
+                                                  std::min(ttReductionLimit_,depth-2)) : 0;
+        int score;
+        if(reduction) {
+            ++stats_.reducedProbes;
+            score=-negamax(board,opponent,depth-1-reduction,-alpha-1,-alpha,ply+1);
+            // 浅层有争夺价值或报出杀分，都不能拿来代替正常深度的结论。
+            if(!timeUp_ && (score>alpha || std::abs(score)>=SearchScore::MateThreshold)) {
+                ++stats_.verifiedProbes;
+                score=childScore(board,opponent,depth-1,alpha,beta,ply+1,false);
+            }
+        } else score=childScore(board,opponent,depth-1,alpha,beta,ply+1,first);
         board.undo(); evaluator_.unmakeMove();
         if(timeUp_) return 0;
         first=false;

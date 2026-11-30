@@ -2,9 +2,12 @@
 
 15×15 自由规则，黑先，五连及长连获胜。产品由正式仓 `课程设计/` 的工作区源码起步，GUI 默认每手 60 秒，可设 `--think-seconds 30`。这里的 `local` 是本项目；外部对手 `gomokuai` 是另一套程序。
 
+当前目标是固定外部 GomokuAI 最高档的 60 秒等时挑战。先读[挑战者与学生任务书](docs/挑战者与学生任务书.md)，其中区分普通产品、实验候选和正式比赛资格。
+
 | 目录 | 负责什么 |
 | --- | --- |
 | `src/core`、`src/ai`、`src/ui`、`assets` | 棋盘与棋谱、我方搜索、人机界面、运行所需字体 |
+| [engines/challenger/](engines/challenger/NOTICE.md) | 独立挑战版策略、上游来源与许可，不是正式产品的默认策略 |
 | [arena/](arena/README.md) | 我方无界面引擎入口、外部协议、CPU 对局、计时、独立重放、离线导师查询 |
 | [references/](references/README.md) | 三个外部引擎的固定来源、版本校验、构建和验证说明 |
 | `tests/engine`、`arena/tests` | 产品回归、裁判和协议回归 |

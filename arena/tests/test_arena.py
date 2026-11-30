@@ -10,9 +10,19 @@ from arena.endgame import fixture
 from arena.rules import Position, openings
 from arena.runner import ROOT, game, save
 from arena.teacher import point, vertex
+from arena.opponents import gomokuai_settings
+from arena.probe import before_move
 
 
 class ArenaTests(unittest.TestCase):
+    def test_target_preset(self):
+        top=gomokuai_settings("gomocup-scaled-v451",59250)
+        self.assertEqual((top["book"],top["reserve_sec"],top["vcf_budget"],top["time_limit"]),
+                         (1,3.95,5.925000000000001,59.25))
+        self.assertEqual((top["max_depth"],top["qply"],top["proof_mode"]),(40,16,0))
+        self.assertEqual(gomokuai_settings("legacy-no-book",59250)["book"],0)
+        with self.assertRaises(ValueError): gomokuai_settings("unknown",60000)
+
     def test_freestyle(self):
         history=[[1,3],[1,0],[2,3],[3,0],[3,3],[5,0],[5,3],[7,0],[6,3],[9,0],[4,3]]
         self.assertEqual(Position(history).result,"black")
@@ -46,6 +56,12 @@ class ArenaTests(unittest.TestCase):
             rows=self.config(folder,seed,peers,3000)
             for i,r in enumerate(rows,1): game(folder/f"game-{i:04}",r,peers,3000,2990)
             self.assertEqual(audit(folder)["played_colors"],{"white":2})
+            ply=len(seed["moves"])+1
+            case,origin=before_move(folder,2,ply)
+            self.assertEqual(case["moves"],seed["moves"])
+            self.assertEqual((origin["side"],origin["engine"],origin["played"]),("white","a",[3,9]))
+            with self.assertRaises(ValueError): before_move(folder,2,ply-1)
+            with self.assertRaises(ValueError): before_move(folder,2,ply+1)
             rec=folder/"game-0001/receipt.json"
             data=json.loads(rec.read_bytes())
             data["result"]="black"

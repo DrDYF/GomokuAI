@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import sys
+from .opponents import gomokuai_settings
 
 
 def need(condition, message):
@@ -86,6 +87,8 @@ def inspect(folder,row,plan):
                 need(state[1:]==(["BOARD",*expected,"DONE"] if expected else ["BEGIN"]),"protocol board mismatch")
             else:
                 req=json.loads(cmd)
+                settings=gomokuai_settings(plan["profiles"][row[side]].get("preset","legacy-no-book"),plan["request_ms"])
+                need(all(req.get(k)==v for k,v in settings.items()),"JSON opponent preset mismatch")
                 grid=[[cells.get((x,y),-1)+1 for x in range(15)] for y in range(15)]
                 need(req["type"]=="compute" and req["board"]==grid and req["rules"]=="free" and
                      req["player"]==len(cells)%2+1 and json.loads(e["raw"])["id"]==req["id"]==len(cells)+1 and

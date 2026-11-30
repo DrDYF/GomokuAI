@@ -82,6 +82,25 @@ SearchResult AIEngine::think(const Board& board,int timeLimitMs,const std::atomi
         }
         return result;
     }
+    ThreatResult extra;
+    long long threatMicros=0;
+    if((options.proveAttack || options.filterDefense) && options.threatMs>0) {
+        const auto stageStart=std::chrono::steady_clock::now();
+        const auto stop=std::min(start+total/4,stageStart+std::chrono::milliseconds(options.threatMs));
+        extra=threatSearcher_.run(board,current,6,options.vcfWorkUnits,stop,cancel,options.proveAttack,options.filterDefense);
+        const auto finish=std::chrono::steady_clock::now();
+        threatMicros=std::chrono::duration_cast<std::chrono::microseconds>(finish-stageStart).count();
+        if(cancel && cancel->load()) return cancelled();
+        // 防守集合先独立验完；进攻证明耗尽剩余预算不能推翻已有的防守结论。
+        if(finish>=stop) { extra.win={}; extra.matePlies=0; }
+        if(extra.win.isValid()) {
+            SearchResult r{extra.win,SearchScore::Mate-extra.matePlies,0,tacticalNodes+extra.nodes,
+                           SearchReason::ThreatProof,SearchStatus::Move};
+            r.provenPlies=extra.matePlies; r.threatNodes=extra.nodes; r.threatWork=extra.work;
+            r.threatMicros=threatMicros;
+            return r;
+        }
+    }
     const auto remaining=std::chrono::duration_cast<std::chrono::milliseconds>(deadline-std::chrono::steady_clock::now()).count();
     if(options.vcf && remaining>0) {
         VCFOptions vcfOptions;
@@ -94,13 +113,17 @@ SearchResult AIEngine::think(const Board& board,int timeLimitMs,const std::atomi
                                 tacticalNodes+vcf.nodes,SearchReason::VCFProof,SearchStatus::Move};
             result.vcfNodes=vcf.nodes;
             result.vcfWorkUnits=vcf.workUnits;
+            result.nodes+=extra.nodes; result.threatNodes=extra.nodes; result.threatWork=extra.work;
+            result.threatMicros=threatMicros;
             return result;
         }
         if(cancel && cancel->load()) return cancelled();
     }
-    const RootSearchPlan plan{deadline,{}};
+    const RootSearchPlan plan{deadline,extra.defenses};
     SearchResult result=searcher_.search(board,current,timeLimitMs,cancel,options,&plan);
-    result.nodes+=tacticalNodes;
+    result.nodes+=tacticalNodes+extra.nodes;
+    result.threatNodes=extra.nodes; result.threatWork=extra.work; result.threatMicros=threatMicros;
+    result.threatRestricted=extra.defenses.any();
     if(threatCount>1 && result.status==SearchStatus::Move) {
         result.score=-SearchScore::Mate+2; result.reason=SearchReason::MultipleThreatLoss;
     }

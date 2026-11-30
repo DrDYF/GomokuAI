@@ -20,7 +20,10 @@ void UIPanel::draw(const Board& board, GameMode, bool aiThinking, const SearchRe
     else if (aiThinking) UIText::draw(cancelling ? "正在取消旧搜索..." : "AI 思考中...", x, 450, 18, Theme::TEXT_COLOR());
     if (result.nodes>0) {
         UIText::draw("上次搜索", x, 480, 16, Theme::TEXT_COLOR());
-        UIText::draw(TextFormat("深度 %d / 节点 %lld",result.depth,result.nodes), x, 505, 16, DARKGRAY);
+        const char* depth=result.provenPlies ?
+            TextFormat("算杀 %d 半手 / 节点 %lld",result.provenPlies,result.nodes) :
+            TextFormat("深度 %d / 节点 %lld",result.depth,result.nodes);
+        UIText::draw(depth, x, 505, 16, DARKGRAY);
         UIText::draw(TextFormat("评分 %+d",result.score), x, 530, 16, DARKGRAY);
         UIText::draw(TextFormat("静止节点 %lld / 总 %lld",result.quiescenceNodes,result.nodes), x, 550, 12, DARKGRAY);
         if(result.vcfNodes>0)
@@ -29,6 +32,7 @@ void UIPanel::draw(const Board& board, GameMode, bool aiThinking, const SearchRe
         const char* reason=result.reason==SearchReason::ForcedDefense ? "必堵 / 落子后静态评分" :
             result.reason==SearchReason::ImmediateWin ? "一步成五" :
             result.reason==SearchReason::VCFProof ? "VCF 连续冲四证明" :
+            result.reason==SearchReason::ThreatProof ? "连续威胁证明" :
             result.reason==SearchReason::MultipleThreatLoss ? "多路成五威胁 / 败势" : "";
         UIText::draw(reason, x, reasonY, 12, DARKGRAY);
     }

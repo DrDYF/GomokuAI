@@ -24,7 +24,8 @@ def sha(path):
 
 def source_hashes():
     files=[ROOT/"CMakeLists.txt",*sorted((ROOT/"src").rglob("*.h")),
-           *sorted((ROOT/"src").rglob("*.cpp")),*sorted((ROOT/"arena/local").glob("*.cpp"))]
+           *sorted((ROOT/"src").rglob("*.cpp")),*sorted((ROOT/"arena/local").glob("*.cpp")),
+           *sorted((ROOT/"engines/challenger").rglob("*.h")),*sorted((ROOT/"engines/challenger").rglob("*.cpp"))]
     return {f.relative_to(ROOT).as_posix():sha(f) for f in files}
 
 def engine_request_ms(budget):
@@ -112,6 +113,7 @@ def main():
     inputs.add_argument("--openings",type=Path)
     inputs.add_argument("--endgame",action="store_true",help="多手协议自检；不用于棋力判断")
     p.add_argument("--config",type=Path,default=CONFIG)
+    p.add_argument("--gate-contract",type=Path,help="正式挑战必须在开赛前绑定冻结合同")
     p.add_argument("--budget-ms",type=int,default=60000)
     p.add_argument("--run-id",required=True)
     a=p.parse_args()
@@ -126,21 +128,38 @@ def main():
         else:
             seeds=openings(a.openings)
             opening_hash=sha(a.openings)
-        folder=ROOT/"runs"/a.run_id
-        folder.mkdir(parents=True,exist_ok=False)
     except (OSError,ValueError,KeyError) as e: p.error(str(e))
     request=engine_request_ms(a.budget_ms)
     schedule=[dict(id=s["id"],family=s["family"],moves=s["moves"],black=x,white=y)
               for s in seeds for x,y in ((a.black_first,a.opponent),(a.opponent,a.black_first))]
     rev=subprocess.run(["git","rev-parse","HEAD"],cwd=ROOT,capture_output=True,text=True)
-    save(folder/"manifest.json",dict(schema=1,rules="freestyle15",budget_ms=a.budget_ms,
+    plan=dict(schema=1,rules="freestyle15",budget_ms=a.budget_ms,
         request_ms=request,threads=1,temperature="one process per side per game",
         utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),platform=platform.platform(),
         git_head=rev.stdout.strip(),product_source_sha256=source_hashes(),
         profiles=profiles,openings_sha256=opening_hash,
         openings_source="builtin:endgame" if a.endgame else str(a.openings.resolve()),
         config_sha256=sha(a.config),arena_sha256={f.name:sha(f) for f in sorted((ROOT/"arena").glob("*.py"))},
-        schedule=schedule))
+        schedule=schedule)
+    evidence={}
+    try:
+        if a.gate_contract:
+            from .gate import validate_contract
+            if a.endgame: raise ValueError("残局功能题不可进入正式挑战")
+            data=a.gate_contract.read_bytes()
+            contract=json.loads(data)
+            validate_contract(contract,plan)
+            pool=(a.openings.parent/"pool-manifest.json").read_bytes()
+            if hashlib.sha256(pool).hexdigest()!=contract["pool_manifest_sha256"]:
+                raise ValueError("本次留出池清单与冻结版本不符")
+            plan["gate_contract_sha256"]=hashlib.sha256(data).hexdigest()
+            evidence={"gate-contract.json":data,"pool-manifest.json":pool}
+        folder=ROOT/"runs"/a.run_id
+        folder.mkdir(parents=True,exist_ok=False)
+        for name,data in evidence.items():
+            with (folder/name).open("xb") as f: f.write(data)
+        save(folder/"manifest.json",plan)
+    except (OSError,ValueError,KeyError,TypeError,IndexError) as e: p.error(str(e))
     for i,row in enumerate(schedule,1):
         r=game(folder/f"game-{i:04}",row,profiles,a.budget_ms,request)
         print(i,row["id"],row["black"],row["white"],r["status"],r["result"],r["detail"] or "",flush=True)
