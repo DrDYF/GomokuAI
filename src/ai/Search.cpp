@@ -2,6 +2,9 @@
 #include "QuiescentOrder.h"
 #include <algorithm>
 #include <cstdlib>
+#ifdef GOMOKU_NEURAL
+#include <cmath>
+#endif
 #include <utility>
 
 namespace { constexpr int INF=SearchScore::Infinity; }
@@ -118,6 +121,43 @@ SearchResult Searcher::search(const Board& board,Stone color,int timeLimitMs,con
     evaluator_.beginPosition(board);
     using Clock=std::chrono::steady_clock;
     const auto micros=[](Clock::duration d){return std::chrono::duration_cast<std::chrono::microseconds>(d).count();};
+#ifdef GOMOKU_NEURAL
+    if(options_.rootPolicy && candidates.size()>1 && !(plan && plan->allowed.any())) {
+        const auto before=Clock::now();
+        const auto until=std::min(before+std::chrono::milliseconds(10),before+(deadline_-before)/20);
+        bool quiet=true;
+        // 根部的强迫着可能在候选截断之外；检查两色所有邻近空点，而非只看前十六着。
+        board.forEachCandidate([&](Point p) {
+            if(!quiet || Clock::now()>=until || (cancel_ && cancel_->load())) { quiet=false; return; }
+            const auto& a=evaluator_.analyzeMove(board,p);
+            for(const auto& side:a)
+                if(side.five || side.fours || side.threes>=2) quiet=false;
+        });
+        result.neuralState="tactical";
+        std::array<float,225> logits;
+        if(Clock::now()>=until) result.neuralState="budget";
+        else if(quiet) {
+            result.neuralState="fallback";
+            if(options_.rootPolicy->infer(board,color,logits,until,cancel_) && Clock::now()<until &&
+               !(cancel_ && cancel_->load()) && std::all_of(logits.begin(),logits.end(),[](float v){return std::isfinite(v);})) {
+                Point top;
+                for(int i=0;i<225;++i) {
+                    const Point p{i%15,i/15};
+                    if(board.at(p)==Stone::Empty && (!top.isValid() || logits[i]>logits[top.y*15+top.x])) top=p;
+                }
+                if(top.isValid()) {
+                    result.neuralMove=top;
+                    result.neuralState="duplicate";
+                    if(std::find(candidates.begin(),candidates.end(),top)==candidates.end()) {
+                        candidates.push_back(top);
+                        result.neuralState="added";
+                    }
+                }
+            }
+        }
+        result.neuralMicros=micros(Clock::now()-before);
+    }
+#endif
     const auto mainStart=Clock::now();
     std::vector<RootAssessment> pendingRoot;
     if(options_.captureRoot) pendingRoot.reserve(candidates.size());

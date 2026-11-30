@@ -15,6 +15,10 @@ from .opponents import gomokuai_settings
 BOOT_SEED = 412761
 BOOT_SAMPLES = 10000
 COLORS = ("black", "white")
+RAPFI_EXE = "pbrain-rapfi-windows-sse.exe"
+RAPFI_DEPS = ["config.toml", "mix9svqfreestyle_bsmix.bin.lz4", "model210901.bin"]
+RAPFI_INFO = ["rule 0", "thread_num 1", "time_left 2147483647", "timeout_match 0",
+              "strength 100", "max_depth 99", "pondering 0"]
 
 
 def require(condition, message):
@@ -77,27 +81,59 @@ def current_plan(config, candidate, opponent):
                 arena_sha256={f.name: sha(f) for f in (ROOT / "arena").glob("*.py")})
 
 
+def rapfi_version(plan, candidate):
+    root = Path(__file__).resolve().parents[1]
+    lock_data = (root / "references/rapfi/lock.json").read_bytes()
+    lock = json.loads(lock_data)
+    r, n = plan["profiles"]["rapfi"], plan["profiles"][candidate]
+    require(lock["tag"] == "250615" and r["exe"] == RAPFI_EXE and r["protocol"] == "gomocup"
+            and r["args"] == [] and r.get("files") == RAPFI_DEPS and r.get("info") == RAPFI_INFO,
+            "Rapfi 不符合固定自由规则最高强度配置")
+    actual = {PureWindowsPath(k).name:v for k,v in r["hashes"].items()}
+    require(all(actual.get(k) == lock["runtime"][k] for k in [RAPFI_EXE, *RAPFI_DEPS]),
+            "Rapfi 程序、配置或网络与版本锁不符")
+    args = n["args"]
+    require(candidate == "neural-on" and n["protocol"] == "gomocup" and n["exe"] == "gomoku_neural.exe"
+            and n.get("info") == ["rule 0","thread_num 1"] and len(args) == 6
+            and args[:5] == ["--profile", "challenge", "--nn", "on", "--model"],
+            "仅接受加载冻结模型的 neural-on 挑战者")
+    match = re.fullmatch(r"models/([a-f0-9]{64})\.bin",args[-1])
+    files = {PureWindowsPath(k).relative_to(n["cwd"]).as_posix():v for k,v in n["hashes"].items()}
+    require(match and n.get("files") == [args[-1]] and files.get(args[-1]) == match[1], "神经模型路径和指纹不一致")
+    return dict(rapfi_lock_sha256=hashlib.sha256(lock_data).hexdigest(), model_sha256=match[1])
+
+
 def selection(plan, candidate, opponent, families, minimum_score, minimum_white_score):
     from .runner import engine_request_ms
     require(plan["rules"] == "freestyle15" and plan["threads"] == 1 and plan["budget_ms"] == 60000
             and plan["request_ms"] == engine_request_ms(60000), "正式赛必须固定 60 秒、请求余量和单线程")
-    require(opponent == "gomokuai-top" and opponent != candidate and set(plan["profiles"]) == {candidate, opponent}
-            and plan["profiles"][opponent].get("protocol") == "tcp-json"
-            and plan["profiles"][opponent].get("preset") == "gomocup-scaled-v451", "正式赛对手或候选不符")
-    require(type(families) is int and 16 <= families <= 500 and 0.55 <= minimum_score <= 1
-            and 0.50 <= minimum_white_score <= 1, "家族数或统计门槛无效")
+    require(opponent in ("gomokuai-top","rapfi") and opponent != candidate and
+            set(plan["profiles"]) == {candidate, opponent}, "正式赛对手或候选不符")
+    require(type(families) is int and 16 <= families <= 500, "家族数无效")
     judges = plan["arena_sha256"]
     require({"gate.py", "runner.py", "audit.py", "pool.py", "protocol.py", "rules.py", "opponents.py"} <= judges.keys()
             and all(map(hex_digest, judges.values())) and hex_digest(plan["config_sha256"]), "裁判或配置指纹缺失")
     profiles = {n: profile_digest(p, plan["request_ms"]) for n,p in plan["profiles"].items()}
     require(profiles[candidate] != profiles[opponent], "双方配置相同")
+    if opponent == "rapfi":
+        require(minimum_score is None and minimum_white_score is None, "Rapfi 不接受原联赛的门槛覆盖")
+        return dict(schema=2, kind="holdout-declaration", candidate=candidate, opponent=opponent, families=families,
+                    family_interval="four-thresholds-kl-bonferroni-v1", confidence=.95, equivalence_band=[.45,.55],
+                    superiority_lower_exclusive=.50, stopping="all-declared-families-no-interim-decisions",
+                    profile_sha256=profiles, **rapfi_version(plan,candidate),
+                    **{k: plan[k] for k in ("rules", "threads", "budget_ms", "request_ms", "arena_sha256", "config_sha256")})
+    minimum_score=.55 if minimum_score is None else minimum_score
+    minimum_white_score=.50 if minimum_white_score is None else minimum_white_score
+    require(plan["profiles"][opponent].get("protocol") == "tcp-json"
+            and plan["profiles"][opponent].get("preset") == "gomocup-scaled-v451", "正式赛对手或候选不符")
+    require(.55 <= minimum_score <= 1 and .50 <= minimum_white_score <= 1, "统计门槛无效")
     return dict(schema=1, kind="holdout-declaration", candidate=candidate, opponent=opponent, families=families,
                 minimum_score=minimum_score, minimum_white_score=minimum_white_score, interval_lower_exclusive=0.5,
                 bootstrap_seed=BOOT_SEED, bootstrap_samples=BOOT_SAMPLES, profile_sha256=profiles,
                 **{k: plan[k] for k in ("rules", "threads", "budget_ms", "request_ms", "arena_sha256", "config_sha256")})
 
 
-def declare(config, candidate, opponent, families, out, minimum_score=0.55, minimum_white_score=0.50):
+def declare(config, candidate, opponent, families, out, minimum_score=None, minimum_white_score=None):
     plan = current_plan(config, candidate, opponent)
     terms = selection(plan, candidate, opponent, families, minimum_score, minimum_white_score)
     with out.open("xb") as f:
@@ -117,7 +153,9 @@ def _validate_contract(contract, plan):
 
     candidate, opponent, seeds = scheduled_seeds(plan)
     terms = selection(plan, candidate, opponent, len({s["family"] for s in seeds}),
-                      contract["minimum_score"], contract["minimum_white_score"])
+                      contract.get("minimum_score"), contract.get("minimum_white_score"))
+    if opponent == "rapfi":
+        require(len(seeds) == terms["families"], "Rapfi 每个家族必须恰好一个换色对")
     require(contract["kind"] == "holdout-contract" and all(contract[k] == v for k,v in terms.items() if k != "kind")
             and contract["declaration_sha256"] == hashlib.sha256(declaration_bytes(terms)).hexdigest(),
             "赛前声明、家族数、裁判或双方引擎指纹与冻结合同不符")
@@ -144,8 +182,8 @@ def freeze(openings, config, candidate, opponent, out, minimum_score=None, minim
                 for a,b in ((candidate, opponent), (opponent, candidate))])
     _, _, rows = scheduled_seeds(plan)
     terms = selection(plan, candidate, opponent, len({r["family"] for r in rows}),
-                      selected["minimum_score"] if minimum_score is None else minimum_score,
-                      selected["minimum_white_score"] if minimum_white_score is None else minimum_white_score)
+                      selected.get("minimum_score") if minimum_score is None else minimum_score,
+                      selected.get("minimum_white_score") if minimum_white_score is None else minimum_white_score)
     require(raw == declaration_bytes(terms), "当前候选、裁判、家族数或门槛与生成留出池前的预声明不符")
     contract = {**terms, "kind": "holdout-contract", "pairs": len(rows), "schedule_sha256": digest(rows),
                 "openings_sha256": opening_hash, "pool_manifest_sha256": sha(openings.parent / "pool-manifest.json"),
@@ -166,6 +204,58 @@ def bootstrap(scores):
         i = math.floor(at)
         return estimates[i] + (at-i) * (estimates[i+1] - estimates[i])
     return [quantile(0.025), quantile(0.975)]
+
+
+def rapfi_interval(scores):
+    # 每族得分等于跨过四个 1/4 阈值的次数除以四，家族内两局不能当成独立试验。
+    require(scores and all(v in (0,.25,.5,.75,1) for v in scores), "非法家族配对得分")
+    n = len(scores)
+    limit = math.log(8/.05)/n
+    def lower(q):
+        if q == 0: return 0.
+        if q == 1: return math.exp(-limit)
+        lo, hi = 0., q
+        for _ in range(60):
+            p=(lo+hi)/2
+            kl=q*math.log(q/p)+(1-q)*(math.log1p(-q)-math.log1p(-p))
+            if kl > limit: lo=p
+            else: hi=p
+        return lo
+    counts = [sum(s >= k/4 for s in scores) for k in range(1,5)]
+    # 对八个单侧 Chernoff 界同时控制错误，故即使全是和分区间也不会退化成一个点。
+    lo = sum(lower(c/n) for c in counts)/4
+    hi = sum(1-lower((n-c)/n) for c in counts)/4
+    status = ("rapfi_superior" if lo>.50 else
+              "rapfi_equivalent" if lo>=.45 and hi<=.55 else
+              "rapfi_below_band" if hi<.45 else "rapfi_inconclusive")
+    return dict(status=status, ci95_family_kl=[lo,hi],
+                paired_score_counts={str(s):scores.count(s) for s in (0,.25,.5,.75,1)})
+
+
+def rapfi_wiring(run,plan):
+    evidence=0
+    for i,row in enumerate(plan["schedule"],1):
+        d=run/f"game-{i:04}"
+        events=list(map(json.loads,(d/"turns.jsonl").read_bytes().splitlines()))
+        files=json.loads((d/"receipt.json").read_bytes())["files"]
+        for side in COLORS:
+            wire=f"{side}.wire.jsonl"
+            require(wire in files, "缺少已审计的启动配置原始协议")
+            records=list(map(json.loads,(d/wire).read_bytes().splitlines()))
+            info=plan["profiles"][row[side]]["info"]
+            sent=[s for direction,_,s in records if direction=="in"]
+            require(sent[:1+len(info)] == ["START 15", *("INFO "+s for s in info)],"引擎实际启动参数与配置不符")
+            require(all(s=="END" or s.startswith(f"INFO timeout_turn {plan['request_ms']}\n")
+                        for s in sent[1+len(info):]),"赛中出现计划外的命令")
+            if row[side]=="rapfi": continue
+            notices=[(t,s) for direction,t,s in records if direction=="out" and s and s.startswith("MESSAGE neural ")]
+            turns=[e for e in events if e["side"]==side]
+            require(len(notices)==len(turns),"缺失或重复的逐手神经模型证据")
+            for (at,s),e in zip(notices,turns):
+                require(e["start_ns"]<=at<=e["arrival_ns"] and re.search(r"\bmode=on\b",s)
+                        and re.search(r"\bloaded=1\b",s),"实战没有按计划加载神经模型")
+                evidence+=1
+    return evidence
 
 
 def tally(seeds, schedule, results, candidate):
@@ -225,6 +315,12 @@ def grade(run):
                   max_wall_ms=fresh["max_wall_ms"], status="diagnostic_only",
                   **tally(seeds, plan["schedule"], results, candidate))
     if contract is not None:
+        if opponent=="rapfi":
+            report["neural_turns_checked"]=rapfi_wiring(run,plan)
+            report.update(rapfi_interval([v["score"] for v in report["families"].values()]))
+            for key in ("ci95_family_bootstrap", "bootstrap_samples", "bootstrap_seed"):
+                report.pop(key)
+            return report
         report["checks"] = dict(overall=report["family_score"] >= contract["minimum_score"],
                                 white=report["candidate_by_color"]["white"]["family_score"] >= contract["minimum_white_score"],
                                 interval=report["ci95_family_bootstrap"][0] > contract["interval_lower_exclusive"])
@@ -248,8 +344,8 @@ def main(argv=None):
             parser.add_argument("--candidate", default="challenge")
             parser.add_argument("--opponent", default="gomokuai-top")
             parser.add_argument("--out", type=Path, required=True)
-            parser.add_argument("--minimum-score", type=float, default=0.55 if draft else None)
-            parser.add_argument("--minimum-white-score", type=float, default=0.50 if draft else None)
+            parser.add_argument("--minimum-score", type=float)
+            parser.add_argument("--minimum-white-score", type=float)
             result = (declare if draft else freeze)(**vars(parser.parse_args(args[1:])))
         else:
             parser.add_argument("run", type=Path)

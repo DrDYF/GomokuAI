@@ -3,6 +3,9 @@
 #ifdef CHALLENGER_BUILD
 #include "Policy.h"
 #endif
+#ifdef GOMOKU_NEURAL
+#include "PolicyNet.h"
+#endif
 #include <algorithm>
 #include <charconv>
 #include <chrono>
@@ -13,6 +16,13 @@
 #include <vector>
 
 namespace {
+#ifdef GOMOKU_NEURAL
+struct NeuralAdapter final : RootPolicy {
+    neural::PolicyNet net;
+    bool infer(const Board& b,Stone s,std::array<float,225>& logits,std::chrono::steady_clock::time_point end,
+               const std::atomic<bool>* cancel) const override { return net.infer(b,s,logits,end,cancel); }
+};
+#endif
 bool triple(const std::string& line, Point& p, int& field) {
     std::istringstream row(line);
     char c,d;
@@ -28,7 +38,26 @@ int main(int argc,char** argv) {
     SearchOptions options;
 #ifdef CHALLENGER_BUILD
     std::string profile;
+#ifdef GOMOKU_NEURAL
+    NeuralAdapter adapter;
+    std::vector<char*> rest{argv[0]};
+    std::string path,mode;
+    for(int i=1;i<argc;i+=2) {
+        if(i+1>=argc) return 2;
+        const std::string key=argv[i];
+        if(key=="--model" && path.empty()) path=argv[i+1];
+        else if(key=="--nn" && mode.empty()) mode=argv[i+1];
+        else { rest.push_back(argv[i]); rest.push_back(argv[i+1]); }
+    }
+    if((mode!="on" && mode!="off" && mode!="optional") || path.empty() ||
+       !challenger::parse(static_cast<int>(rest.size()),rest.data(),options,profile)) return 2;
+    // 比赛配置必须能加载对应权重；交互实验可以明确选择缺模型时回退。
+    const bool loaded=adapter.net.load(path);
+    if(!loaded && mode!="optional") { std::cerr<<"invalid neural model\n"; return 2; }
+    if(loaded && mode!="off") options.rootPolicy=&adapter;
+#else
     if(!challenger::parse(argc,argv,options,profile)) return 2;
+#endif
 #else
     if(argc==2 && std::string(argv[1])=="--threat") {
         options.hybridTactics=true;
@@ -44,7 +73,11 @@ int main(int argc,char** argv) {
         if(line=="END") break;
         if(line=="ABOUT") {
 #ifdef CHALLENGER_BUILD
+#ifdef GOMOKU_NEURAL
+            std::cout<<"name=\"GomokuAI-neural-"<<profile<<"\",version=\"1\"\n";
+#else
             std::cout<<"name=\"GomokuAI-challenger-"<<profile<<"\",version=\"1\"\n";
+#endif
 #else
             std::cout<<"name=\"GomokuAI-local\",version=\"1\"\n";
 #endif
@@ -95,6 +128,11 @@ int main(int argc,char** argv) {
         const auto result=engine->think(board,ms,nullptr,options);
         const auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now()-start).count();
+#ifdef GOMOKU_NEURAL
+        std::cout<<"MESSAGE neural mode="<<mode<<" loaded="<<loaded<<" state="<<result.neuralState
+                 <<" top="<<result.neuralMove.x<<','<<result.neuralMove.y<<" us="<<result.neuralMicros
+                 <<" picked="<<(result.neuralMove.isValid() && result.move==result.neuralMove)<<'\n';
+#endif
 #ifdef CHALLENGER_BUILD
         std::cout<<"MESSAGE challenger profile="<<profile<<" depth_cap="<<options.maxDepth
                  <<" lmr_max="<<(options.reduceQuiet?options.reductionLimit:0)<<" threat_ms="<<options.threatMs

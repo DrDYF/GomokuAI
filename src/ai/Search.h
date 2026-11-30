@@ -22,6 +22,14 @@ struct CompletedIteration {
 struct RootAssessment { Point move; int value; bool upperBound; };
 using IterationStop=bool(*)(long long,long long,long long,long long,long long);
 using QuietReduction=int(*)(int,int);
+#ifdef GOMOKU_NEURAL
+struct RootPolicy {
+    virtual bool infer(const Board&,Stone,std::array<float,225>&,
+                       std::chrono::steady_clock::time_point,const std::atomic<bool>*) const=0;
+protected:
+    ~RootPolicy()=default;
+};
+#endif
 struct SearchResult {
     Point move;
     int score=0;
@@ -40,6 +48,11 @@ struct SearchResult {
     int provenPlies=0;
     std::vector<CompletedIteration> completed;
     std::vector<RootAssessment> lastRoot;
+#ifdef GOMOKU_NEURAL
+    Point neuralMove;
+    const char* neuralState="bypass";
+    long long neuralMicros=0;
+#endif
 };
 struct SearchOptions {
     int maxDepth=10;
@@ -65,6 +78,9 @@ struct SearchOptions {
     QuietReduction reduceQuiet=nullptr;
     int reductionLimit=2;
     bool captureRoot=false;
+#ifdef GOMOKU_NEURAL
+    const RootPolicy* rootPolicy=nullptr;
+#endif
 #ifdef GOMOKU_ROOT_TRACE
     RootTrace* rootTrace=nullptr;
 #endif

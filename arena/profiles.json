@@ -23,6 +23,16 @@
     "protocol":"gomocup","cwd":".local/build","exe":"gomoku_challenger.exe","args":["--profile","challenge","--root-audit","1"],
     "threads":1,"info":["rule 0","thread_num 1"]
   },
+  "neural-on": {
+    "protocol":"gomocup","cwd":".local/build-neural","exe":"gomoku_neural.exe",
+    "args":["--profile","challenge","--model","../neural-lab/cpp-pilot-01/policy.bin","--nn","on"],
+    "threads":1,"info":["rule 0","thread_num 1"],"files":["../neural-lab/cpp-pilot-01/policy.bin"]
+  },
+  "neural-off": {
+    "protocol":"gomocup","cwd":".local/build-neural","exe":"gomoku_neural.exe",
+    "args":["--profile","challenge","--model","../neural-lab/cpp-pilot-01/policy.bin","--nn","off"],
+    "threads":1,"info":["rule 0","thread_num 1"],"files":["../neural-lab/cpp-pilot-01/policy.bin"]
+  },
   "deep": {
     "protocol":"gomocup","cwd":".local/build","exe":"gomoku_challenger.exe","args":["--profile","deep"],
     "threads":1,"info":["rule 0","thread_num 1"]

@@ -25,7 +25,8 @@ def sha(path):
 def source_hashes():
     files=[ROOT/"CMakeLists.txt",*sorted((ROOT/"src").rglob("*.h")),
            *sorted((ROOT/"src").rglob("*.cpp")),*sorted((ROOT/"arena/local").glob("*.cpp")),
-           *sorted((ROOT/"engines/challenger").rglob("*.h")),*sorted((ROOT/"engines/challenger").rglob("*.cpp"))]
+           *sorted((ROOT/"engines/challenger").rglob("*.h")),*sorted((ROOT/"engines/challenger").rglob("*.cpp")),
+           *sorted((ROOT/"engines/neural").glob("*.h")),*sorted((ROOT/"engines/neural").glob("*.cpp"))]
     return {f.relative_to(ROOT).as_posix():sha(f) for f in files}
 
 def engine_request_ms(budget):
