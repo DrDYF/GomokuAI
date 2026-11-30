@@ -1,0 +1,29 @@
+{
+  "upstream": "https://github.com/hzyhhzy/KataGomo",
+  "release": "Gomoku_20250206",
+  "tag_commit": "9cb3546a8107ff0547def7d9d9a367de6c997355",
+  "asset_id": 276213203,
+  "downloads": [
+    {
+      "name": "source-9cb3546.tar.gz",
+      "url": "https://codeload.github.com/hzyhhzy/KataGomo/tar.gz/9cb3546a8107ff0547def7d9d9a367de6c997355",
+      "size": 3611493,
+      "sha256": "c2b950bf5fb4a14476338430ef16b578b62b769c56208a776efa7b8b396c19ab"
+    },
+    {
+      "name": "KataGomo20250206.CompatRTX50.7z",
+      "url": "https://github.com/hzyhhzy/KataGomo/releases/download/Gomoku_20250206/KataGomo20250206.CompatRTX50.7z",
+      "size": 1867363279,
+      "sha256": "2ebd7cbef5b0e26e3f9da6501ad15ff85487ee64a8b09653d0fd913019cb0c5c"
+    }
+  ],
+  "runtime_dirname": "KataGomo20250206",
+  "runtime_files": 36,
+  "runtime_bytes": 3852467270,
+  "runtime_manifest_sha256": "0618c6bc8cc89bf1191c0ad4b4cc7b5bedc4c8804f992098ff2a11a0879922d9",
+  "primary_files": {
+    "engine/gom15x_trt.exe": "c934789a880a4cc3a83408d1f7608661c1f815c888780864737ba00cf9280c88",
+    "weights/zhizi_renju28b_s1600.bin.gz": "5aa1381aa37ba1b724469c5c8df3b59177079f5c57b355856e144b8146581f6f",
+    "engine.cfg": "3f745825cd11ff652dce47878b0c9015fb933ada3d9df01be11a5d7c10e1e3c3"
+  }
+}

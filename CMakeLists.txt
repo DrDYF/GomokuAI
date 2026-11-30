@@ -1,31 +1,57 @@
 cmake_minimum_required(VERSION 3.21)
-project(gobang CXX)
+project(gobang LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+option(GOMOKU_GUI "Build the raylib application" ON)
+if(MSVC)
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/utf-8>")
+endif()
 
-# raylib 编译选项
-set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
+file(GLOB engine_sources CONFIGURE_DEPENDS src/ai/*.cpp src/core/*.cpp)
+add_library(gomoku_engine STATIC ${engine_sources})
+target_include_directories(gomoku_engine PUBLIC src)
+add_executable(gomoku_pbrain arena/local/pbrain.cpp)
+target_link_libraries(gomoku_pbrain PRIVATE gomoku_engine)
+add_executable(gomoku_replay tools/replay.cpp)
+target_link_libraries(gomoku_replay PRIVATE gomoku_engine)
 
-add_subdirectory(third_party/raylib)
+if(GOMOKU_GUI)
+    set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
+    add_subdirectory(third_party/raylib)
+    file(GLOB ui_sources CONFIGURE_DEPENDS src/ui/*.cpp)
+    add_library(gomoku_ui STATIC ${ui_sources})
+    target_link_libraries(gomoku_ui PUBLIC gomoku_engine raylib)
+    add_executable(gobang WIN32 src/main.cpp)
+    target_link_libraries(gobang PRIVATE gomoku_ui)
+    add_custom_target(gobang_assets ALL
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:gobang>/assets/fonts"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Font.ttf"
+            "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/NOTICE.txt"
+            "$<TARGET_FILE_DIR:gobang>/assets/fonts" VERBATIM)
+    add_dependencies(gobang gobang_assets)
+endif()
 
-# 收集所有源文件
-file(GLOB_RECURSE SOURCES 
-    src/*.cpp
-    src/core/*.cpp
-    src/ai/*.cpp
-    src/ui/*.cpp
-)
-
-add_executable(gobang ${SOURCES})
-
-target_include_directories(gobang PRIVATE 
-    ${CMAKE_SOURCE_DIR}/src
-)
-
-target_link_libraries(gobang PRIVATE raylib)
-
-# Windows 下使用 GUI 模式，不弹出控制台
-if(WIN32)
-    set_target_properties(gobang PROPERTIES WIN32_EXECUTABLE TRUE)
+include(CTest)
+if(BUILD_TESTING)
+    foreach(name hash pattern engine evaluation selfplay search movegen candidate vcf record)
+        add_executable(${name}_tests tests/engine/${name}_tests.cpp)
+        target_link_libraries(${name}_tests PRIVATE gomoku_engine)
+        target_include_directories(${name}_tests PRIVATE tools)
+        add_test(NAME ${name} COMMAND ${name}_tests)
+    endforeach()
+    if(GOMOKU_GUI)
+        add_executable(ui_tests tests/engine/ui_tests.cpp)
+        target_link_libraries(ui_tests PRIVATE gomoku_ui)
+        add_dependencies(ui_tests gobang_assets)
+        add_test(NAME ui COMMAND ui_tests)
+        set_tests_properties(ui PROPERTIES TIMEOUT 40)
+    endif()
+    find_package(Python3 3.11 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME arena COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover -s arena/tests)
+        set_tests_properties(arena PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            ENVIRONMENT "GOMOKU_TEST_PBRAIN=$<TARGET_FILE:gomoku_pbrain>" TIMEOUT 90)
+    endif()
 endif()

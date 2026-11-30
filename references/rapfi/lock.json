@@ -1,0 +1,21 @@
+{
+  "tag": "250615",
+  "revision": "1be1551ced57e38d53ed58f6d74bf6f8b4bdc230",
+  "network_revision": "918b757a129258e9e765f77fe17d507c2bb1a60b",
+  "downloads": {
+    "Rapfi-engine.7z": ["https://github.com/dotb1ue/rapfi/releases/download/250615/Rapfi-engine.7z", "1a3e24024062a153ac079060ee9589a37c6bdd1ecc54fed3908793c519594e05"],
+    "rapfi-source.tar.gz": ["https://codeload.github.com/dotb1ue/rapfi/tar.gz/1be1551ced57e38d53ed58f6d74bf6f8b4bdc230", "22e7ab8f4ce850ff1efd95e6a0a287d977dd66e5b2068e05fd38fb3a51d38efd"],
+    "networks-LICENSE.txt": ["https://raw.githubusercontent.com/dotb1ue/rapfi-networks/918b757a129258e9e765f77fe17d507c2bb1a60b/LICENSE", "084bc2aebf95358b73255bd38213fdb27bfd19c6819ae7c1d0679400cf01cea1"]
+  },
+  "runtime": {
+    "pbrain-rapfi-windows-sse.exe": "dc98082d74e862547fd7f45130399782f21f6023ae15676a2ad471ecd1daca4c",
+    "config.toml": "32b9180c91247541d399ceef62906d5ffeb48e34eb5f261612987633820d5d3c",
+    "mix9svqfreestyle_bsmix.bin.lz4": "6bc0d1b0ff8e1d857f7f412923cd458f38f1a435087c91ae71fec3676c23ef62",
+    "model210901.bin": "2fa08cb15cf240d9533548c3e011b03d46809f6858362e97ee873d0632aa2015",
+    "AUTHORS": "40f6de00b384a64bb98c816d97e077cd0ba6f75c5a36abbbc59668b77883cfbd"
+  },
+  "source_docs": {
+    "Copying.txt": "6bab265559d5ebe9f259f2f54e9640bb4c8c8535bacd37c18125231f6fa9acf7",
+    "Readme.md": "5b7a83b27731b9939cfe0406cc9350fa64ba0148121452579d9f088b84c9ada9"
+  }
+}

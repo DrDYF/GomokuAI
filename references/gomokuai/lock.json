@@ -1,0 +1,14 @@
+{
+  "name": "iamlinxuhan/GomokuAI",
+  "role": "daily-cpu-reference",
+  "tag": "v4.5.1",
+  "commit": "0ed160bd0ad3dea06e84ccbeb0dabff34c8b0cae",
+  "source": "https://codeload.github.com/iamlinxuhan/GomokuAI/tar.gz/0ed160bd0ad3dea06e84ccbeb0dabff34c8b0cae",
+  "source_bytes": 4455087,
+  "source_sha256": "b4ede27db434a4a6b75b5993366f1f49cc96a18d4448e02e5637029a06d091c9",
+  "license": "GPL-3.0-or-later",
+  "target": "gomoku_engine_15",
+  "protocol": "upstream-tcp-ndjson",
+  "weights": null,
+  "source_patch": null
+}

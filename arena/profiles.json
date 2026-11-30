@@ -1,0 +1,19 @@
+{
+  "local": {
+    "protocol":"gomocup", "cwd":".local/build", "exe":"gomoku_pbrain.exe",
+    "args":[], "threads":1,"info":["rule 0","thread_num 1"]
+  },
+  "local-threat": {
+    "protocol":"gomocup", "cwd":".local/build", "exe":"gomoku_pbrain.exe",
+    "args":["--threat"], "threads":1,"info":["rule 0","thread_num 1"]
+  },
+  "rapfi": {
+    "protocol":"gomocup", "cwd":".local/references/rapfi/runtime", "exe":"pbrain-rapfi-windows-sse.exe",
+    "args":[], "threads":1,"info":["rule 0","thread_num 1","time_left 2147483647","timeout_match 0","strength 100","max_depth 99","pondering 0"],
+    "files":["config.toml","mix9svqfreestyle_bsmix.bin.lz4","model210901.bin"]
+  },
+  "gomokuai": {
+    "protocol":"tcp-json","cwd":".local/references/gomokuai/build","exe":"gomoku_engine_15.exe",
+    "args":[],"threads":1
+  }
+}
