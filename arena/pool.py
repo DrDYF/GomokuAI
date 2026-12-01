@@ -11,6 +11,7 @@ from .rules import Position, SIZE
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = 1
 MIN_PLIES, MAX_PLIES = 4, 7
+KINDS = ("screen", "holdout", "training")
 
 
 def digest(data):
@@ -39,14 +40,27 @@ def family_key(moves):
     return "p3-" + "-".join(f"{c}.{x}.{y}" for c, x, y in shape)
 
 
-def acceptable(moves):
+def distance(a, b):
+    return max(abs(a[0]-b[0]), abs(a[1]-b[1]))
+
+
+def compact_family(moves):
+    a, b, c = moves[:3]
+    # 家族键不区分两枚黑子的着序，交换后能紧凑生成的也要留给比赛池。
+    return ((distance(a, b) <= 2 and min(distance(c, a), distance(c, b)) <= 2)
+            or (distance(c, b) <= 2 and min(distance(a, c), distance(a, b)) <= 2))
+
+
+def acceptable(moves, kind="screen"):
     pos = Position(moves)
     if pos.result or not MIN_PLIES <= len(moves) <= MAX_PLIES:
         return False
     if any(not 3 <= z < SIZE - 3 for xy in moves for z in xy):
         return False
-    for i, (x, y) in enumerate(moves[1:], 1):
-        if min(max(abs(x-a), abs(y-b)) for a, b in moves[:i]) > 2:
+    if kind == "training" and compact_family(moves):
+        return False
+    for i, point in enumerate(moves[1:], 1):
+        if min(distance(point, earlier) for earlier in moves[:i]) > (4 if kind == "training" and i < 3 else 2):
             return False
     # 未阻挡五格窗口里已有三子就退回开发集；这是粗筛，不能证明局面均衡。
     for (x, y), side in pos.cells.items():
@@ -67,8 +81,9 @@ def read_pool(folder, expected_kind=None):
     meta = json.loads((folder/"pool-manifest.json").read_bytes())
     data = (folder/"openings.json").read_bytes()
     rows = json.loads(data)
-    if (meta["schema"] != VERSION or meta["kind"] not in ("screen", "holdout")
-            or (expected_kind and meta["kind"] != expected_kind)
+    allowed = (expected_kind,) if isinstance(expected_kind, str) else expected_kind
+    if (meta["schema"] != VERSION or meta["kind"] not in KINDS
+            or (allowed is not None and meta["kind"] not in allowed)
             or digest(data) != meta["openings_sha256"]
             or not isinstance(rows, list) or not rows or meta["count"] != len(rows)):
         raise ValueError(f"invalid pool receipt: {folder}")
@@ -77,7 +92,7 @@ def read_pool(folder, expected_kind=None):
     ids, families, positions = set(), set(), set()
     for row in rows:
         moves, name = row["moves"], row["id"]
-        if not isinstance(name, str) or not name or name in ids or not acceptable(moves):
+        if not isinstance(name, str) or not name or name in ids or not acceptable(moves, meta["kind"]):
             raise ValueError(f"invalid opening: {name} in {folder}")
         family, board = family_key(moves), canonical(moves)
         if row["family"] != family or family in families or board in positions:
@@ -205,11 +220,12 @@ def index_history(root, extra):
     return hist
 
 
-def sample(rng):
+def sample(rng, kind="screen"):
     moves = [(7, 7)]
     while len(moves) < 5:
         x, y = rng.choice(moves)
-        p = (x + rng.randint(-2, 2), y + rng.randint(-2, 2))
+        radius = 4 if kind == "training" and len(moves) < 3 else 2
+        p = (x + rng.randint(-radius, radius), y + rng.randint(-radius, radius))
         if p not in moves and all(3 <= z < SIZE-3 for z in p):
             moves.append(p)
     return moves
@@ -220,14 +236,14 @@ def encoded(value):
 
 
 def build(kind, seed, count, out, *, root=ROOT, source=None, extra=(), screen=None, freeze=None):
-    if kind not in ("screen", "holdout") or not seed or not 1 <= count <= 500:
+    if kind not in KINDS or not seed or not 1 <= count <= 500:
         raise ValueError("invalid pool mode, seed or count")
     if out.exists():
         raise FileExistsError(out)
-    if (kind == "holdout") != bool(screen and freeze) or (kind == "screen" and (screen or freeze)):
-        raise ValueError("holdout requires both --screen and --freeze; screen accepts neither")
+    if (kind == "holdout") != bool(screen and freeze) or (kind != "holdout" and (screen or freeze)):
+        raise ValueError("holdout requires both --screen and --freeze; other kinds accept neither")
     seed_hash = digest(seed.encode("utf-8"))
-    source_info = dict(generator="connected-central-five-v1")
+    source_info = dict(generator="wide-prefix-training-v1" if kind == "training" else "connected-central-five-v1")
     hist = index_history(root, extra)
     frozen = {}
     if screen:
@@ -253,11 +269,11 @@ def build(kind, seed, count, out, *, root=ROOT, source=None, extra=(), screen=No
         rng.shuffle(candidates)
         source_info = dict(path=str(source.resolve()), sha256=digest(data))
     else:
-        candidates = (dict(moves=sample(rng)) for _ in range(max(5000, 500*count)))
+        candidates = (dict(moves=sample(rng, kind)) for _ in range(max(5000, 500*count)))
     rows, rejected = [], Counter()
     for item in candidates:
         moves = item["moves"]
-        if not acceptable(moves):
+        if not acceptable(moves, kind):
             rejected["shape_filter"] += 1
             continue
         if hist.contains(moves):
@@ -288,7 +304,7 @@ def build(kind, seed, count, out, *, root=ROOT, source=None, extra=(), screen=No
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("kind", choices=("screen", "holdout"))
+    p.add_argument("kind", choices=KINDS)
     p.add_argument("--seed", required=True)
     p.add_argument("--count", type=int, required=True)
     p.add_argument("--out", type=Path, required=True)

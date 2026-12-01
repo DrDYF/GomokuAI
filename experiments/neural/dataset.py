@@ -68,7 +68,7 @@ def development_openings(path):
         raise ValueError("不接受冻结赛目录或缺失的开发开局")
     if (path.parent/"pool-manifest.json").is_file():
         if path.name!="openings.json": raise ValueError("归档池只接受原始 openings.json")
-        _,seeds=read_pool(path.parent,"screen")
+        _,seeds=read_pool(path.parent,("screen","training"))
     else:
         seeds=openings(path)
     return seeds

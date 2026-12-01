@@ -69,6 +69,21 @@ class PoolTest(unittest.TestCase):
             self.make("bad-hash", **opts)
         self.assertFalse((self.root/"bad-hash").exists())
 
+    def test_training_pool_preserves_match_families(self):
+        from experiments.neural.dataset import development_openings
+        folder, _, rows = self.make("runs/training", kind="training", count=500)
+        self.assertEqual(rows, development_openings(folder/"openings.json"))
+        self.assertEqual(len({row["family"] for row in rows}), 500)
+        self.assertFalse(any(acceptable(row["moves"]) for row in rows))
+        # 即使只有交换两枚黑子后才紧凑，也不能让训练集消耗比赛家族。
+        self.assertFalse(acceptable([(4,7),(8,7),(6,7),(7,8)], "training"))
+        with self.assertRaises(ValueError):
+            read_pool(folder, "screen")
+        with self.assertRaises(ValueError):
+            read_pool(folder, "holdout")
+        hist = index_history(self.root, [])
+        self.assertTrue(all(row["family"] in hist.families for row in rows))
+
     def test_import_exclusions_and_strict_history(self):
         _, _, rows = self.make("scratch", count=1)
         row = rows[0]
