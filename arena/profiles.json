@@ -1,79 +1,332 @@
 {
   "local": {
-    "protocol":"gomocup", "cwd":".local/build", "exe":"gomoku_pbrain.exe",
-    "args":[], "threads":1,"info":["rule 0","thread_num 1"]
+    "protocol": "gomocup",
+    "cwd": ".local/build",
+    "exe": "gomoku_pbrain.exe",
+    "args": [],
+    "threads": 1,
+    "info": [
+      "rule 0",
+      "thread_num 1"
+    ]
   },
   "local-threat": {
-    "protocol":"gomocup", "cwd":".local/build", "exe":"gomoku_pbrain.exe",
-    "args":["--threat"], "threads":1,"info":["rule 0","thread_num 1"]
+    "protocol": "gomocup",
+    "cwd": ".local/build",
+    "exe": "gomoku_pbrain.exe",
+    "args": [
+      "--threat"
+    ],
+    "threads": 1,
+    "info": [
+      "rule 0",
+      "thread_num 1"
+    ]
   },
   "baseline": {
-    "protocol":"gomocup","cwd":".local/build","exe":"gomoku_challenger.exe","args":["--profile","baseline"],
-    "threads":1,"info":["rule 0","thread_num 1"]
+    "protocol": "gomocup",
+    "cwd": ".local/build",
+    "exe": "gomoku_challenger.exe",
+    "args": [
+      "--profile",
+      "baseline"
+    ],
+    "threads": 1,
+    "info": [
+      "rule 0",
+      "thread_num 1"
+    ]
   },
   "soft10": {
-    "protocol":"gomocup","cwd":".local/build","exe":"gomoku_challenger.exe","args":["--profile","deep","--depth-cap","10"],
-    "threads":1,"info":["rule 0","thread_num 1"]
+    "protocol": "gomocup",
+    "cwd": ".local/build",
+    "exe": "gomoku_challenger.exe",
+    "args": [
+      "--profile",
+      "deep",
+      "--depth-cap",
+      "10"
+    ],
+    "threads": 1,
+    "info": [
+      "rule 0",
+      "thread_num 1"
+    ]
   },
   "challenge": {
-    "protocol":"gomocup","cwd":".local/build","exe":"gomoku_challenger.exe","args":["--profile","challenge"],
-    "threads":1,"info":["rule 0","thread_num 1"]
+    "protocol": "gomocup",
+    "cwd": ".local/build",
+    "exe": "gomoku_challenger.exe",
+    "args": [
+      "--profile",
+      "challenge"
+    ],
+    "threads": 1,
+    "info": [
+      "rule 0",
+      "thread_num 1"
+    ]
   },
   "challenge-audit": {
-    "protocol":"gomocup","cwd":".local/build","exe":"gomoku_challenger.exe","args":["--profile","challenge","--root-audit","1"],
-    "threads":1,"info":["rule 0","thread_num 1"]
+    "protocol": "gomocup",
+    "cwd": ".local/build",
+    "exe": "gomoku_challenger.exe",
+    "args": [
+      "--profile",
+      "challenge",
+      "--root-audit",
+      "1"
+    ],
+    "threads": 1,
+    "info": [
+      "rule 0",
+      "thread_num 1"
+    ]
   },
   "neural-on": {
-    "protocol":"gomocup","cwd":".local/build-neural","exe":"gomoku_neural.exe",
-    "args":["--profile","challenge","--model","../neural-lab/cpp-pilot-01/policy.bin","--nn","on"],
-    "threads":1,"info":["rule 0","thread_num 1"],"files":["../neural-lab/cpp-pilot-01/policy.bin"]
+    "protocol": "gomocup",
+    "cwd": ".local/build-neural",
+    "exe": "gomoku_neural.exe",
+    "args": [
+      "--profile",
+      "challenge",
+      "--model",
+      "../neural-lab/cpp-pilot-01/policy.bin",
+      "--nn",
+      "on"
+    ],
+    "threads": 1,
+    "info": [
+      "rule 0",
+      "thread_num 1"
+    ],
+    "files": [
+      "../neural-lab/cpp-pilot-01/policy.bin"
+    ]
   },
   "neural-off": {
-    "protocol":"gomocup","cwd":".local/build-neural","exe":"gomoku_neural.exe",
-    "args":["--profile","challenge","--model","../neural-lab/cpp-pilot-01/policy.bin","--nn","off"],
-    "threads":1,"info":["rule 0","thread_num 1"],"files":["../neural-lab/cpp-pilot-01/policy.bin"]
+    "protocol": "gomocup",
+    "cwd": ".local/build-neural",
+    "exe": "gomoku_neural.exe",
+    "args": [
+      "--profile",
+      "challenge",
+      "--model",
+      "../neural-lab/cpp-pilot-01/policy.bin",
+      "--nn",
+      "off"
+    ],
+    "threads": 1,
+    "info": [
+      "rule 0",
+      "thread_num 1"
+    ],
+    "files": [
+      "../neural-lab/cpp-pilot-01/policy.bin"
+    ]
   },
   "value-on": {
-    "protocol":"gomocup","cwd":".local/build-neural","exe":"gomoku_neural.exe",
-    "args":["--profile","challenge","--model","../neural-lab/cpp-pilot-01/policy.bin","--nn","off",
-            "--value-model","../neural-lab/value-pilot-teacher-01/value.bin","--value-scale","3000","--value-share","30"],
-    "threads":1,"info":["rule 0","thread_num 1"],
-    "files":["../neural-lab/cpp-pilot-01/policy.bin","../neural-lab/value-pilot-teacher-01/value.bin"]
+    "protocol": "gomocup",
+    "cwd": ".local/build-neural",
+    "exe": "gomoku_neural.exe",
+    "args": [
+      "--profile",
+      "challenge",
+      "--model",
+      "../neural-lab/cpp-pilot-01/policy.bin",
+      "--nn",
+      "off",
+      "--value-model",
+      "../neural-lab/value-pilot-teacher-01/value.bin",
+      "--value-scale",
+      "3000",
+      "--value-share",
+      "30"
+    ],
+    "threads": 1,
+    "info": [
+      "rule 0",
+      "thread_num 1"
+    ],
+    "files": [
+      "../neural-lab/cpp-pilot-01/policy.bin",
+      "../neural-lab/value-pilot-teacher-01/value.bin"
+    ]
   },
   "value-off": {
-    "protocol":"gomocup","cwd":".local/build-neural","exe":"gomoku_neural.exe",
-    "args":["--profile","challenge","--model","../neural-lab/cpp-pilot-01/policy.bin","--nn","off",
-            "--value-model","../neural-lab/value-pilot-teacher-01/value.bin","--value-scale","0","--value-share","30"],
-    "threads":1,"info":["rule 0","thread_num 1"],
-    "files":["../neural-lab/cpp-pilot-01/policy.bin","../neural-lab/value-pilot-teacher-01/value.bin"]
+    "protocol": "gomocup",
+    "cwd": ".local/build-neural",
+    "exe": "gomoku_neural.exe",
+    "args": [
+      "--profile",
+      "challenge",
+      "--model",
+      "../neural-lab/cpp-pilot-01/policy.bin",
+      "--nn",
+      "off",
+      "--value-model",
+      "../neural-lab/value-pilot-teacher-01/value.bin",
+      "--value-scale",
+      "0",
+      "--value-share",
+      "30"
+    ],
+    "threads": 1,
+    "info": [
+      "rule 0",
+      "thread_num 1"
+    ],
+    "files": [
+      "../neural-lab/cpp-pilot-01/policy.bin",
+      "../neural-lab/value-pilot-teacher-01/value.bin"
+    ]
   },
   "deep": {
-    "protocol":"gomocup","cwd":".local/build","exe":"gomoku_challenger.exe","args":["--profile","deep"],
-    "threads":1,"info":["rule 0","thread_num 1"]
+    "protocol": "gomocup",
+    "cwd": ".local/build",
+    "exe": "gomoku_challenger.exe",
+    "args": [
+      "--profile",
+      "deep"
+    ],
+    "threads": 1,
+    "info": [
+      "rule 0",
+      "thread_num 1"
+    ]
   },
   "selective": {
-    "protocol":"gomocup","cwd":".local/build","exe":"gomoku_challenger.exe","args":["--profile","selective"],
-    "threads":1,"info":["rule 0","thread_num 1"]
+    "protocol": "gomocup",
+    "cwd": ".local/build",
+    "exe": "gomoku_challenger.exe",
+    "args": [
+      "--profile",
+      "selective"
+    ],
+    "threads": 1,
+    "info": [
+      "rule 0",
+      "thread_num 1"
+    ]
   },
   "attack": {
-    "protocol":"gomocup","cwd":".local/build","exe":"gomoku_challenger.exe","args":["--profile","attack"],
-    "threads":1,"info":["rule 0","thread_num 1"]
+    "protocol": "gomocup",
+    "cwd": ".local/build",
+    "exe": "gomoku_challenger.exe",
+    "args": [
+      "--profile",
+      "attack"
+    ],
+    "threads": 1,
+    "info": [
+      "rule 0",
+      "thread_num 1"
+    ]
   },
   "defense": {
-    "protocol":"gomocup","cwd":".local/build","exe":"gomoku_challenger.exe","args":["--profile","defense"],
-    "threads":1,"info":["rule 0","thread_num 1"]
+    "protocol": "gomocup",
+    "cwd": ".local/build",
+    "exe": "gomoku_challenger.exe",
+    "args": [
+      "--profile",
+      "defense"
+    ],
+    "threads": 1,
+    "info": [
+      "rule 0",
+      "thread_num 1"
+    ]
   },
   "rapfi": {
-    "protocol":"gomocup", "cwd":".local/references/rapfi/runtime", "exe":"pbrain-rapfi-windows-sse.exe",
-    "args":[], "threads":1,"info":["rule 0","thread_num 1","time_left 2147483647","timeout_match 0","strength 100","max_depth 99","pondering 0"],
-    "files":["config.toml","mix9svqfreestyle_bsmix.bin.lz4","model210901.bin"]
+    "protocol": "gomocup",
+    "cwd": ".local/references/rapfi/runtime",
+    "exe": "pbrain-rapfi-windows-sse.exe",
+    "args": [],
+    "threads": 1,
+    "info": [
+      "rule 0",
+      "thread_num 1",
+      "time_left 2147483647",
+      "timeout_match 0",
+      "strength 100",
+      "max_depth 99",
+      "pondering 0"
+    ],
+    "files": [
+      "config.toml",
+      "mix9svqfreestyle_bsmix.bin.lz4",
+      "model210901.bin"
+    ]
   },
   "gomokuai": {
-    "protocol":"tcp-json","cwd":".local/references/gomokuai/build","exe":"gomoku_engine_15.exe",
-    "args":[],"threads":1
+    "protocol": "tcp-json",
+    "cwd": ".local/references/gomokuai/build",
+    "exe": "gomoku_engine_15.exe",
+    "args": [],
+    "threads": 1
   },
   "gomokuai-top": {
-    "protocol":"tcp-json","cwd":".local/references/gomokuai/build","exe":"gomoku_engine_15.exe",
-    "args":[],"threads":1,"preset":"gomocup-scaled-v451"
+    "protocol": "tcp-json",
+    "cwd": ".local/references/gomokuai/build",
+    "exe": "gomoku_engine_15.exe",
+    "args": [],
+    "threads": 1,
+    "preset": "gomocup-scaled-v451"
+  },
+  "value-on-n1": {
+    "protocol": "gomocup",
+    "cwd": ".local/build-neural",
+    "exe": "gomoku_neural.exe",
+    "args": [
+      "--profile",
+      "challenge",
+      "--model",
+      "../neural-lab/cpp-pilot-01/policy.bin",
+      "--nn",
+      "off",
+      "--value-model",
+      "../neural-lab/night-20261201-074500-value-s1/value.bin",
+      "--value-scale",
+      "3000",
+      "--value-share",
+      "30"
+    ],
+    "threads": 1,
+    "info": [
+      "rule 0",
+      "thread_num 1"
+    ],
+    "files": [
+      "../neural-lab/cpp-pilot-01/policy.bin",
+      "../neural-lab/night-20261201-074500-value-s1/value.bin"
+    ]
+  },
+  "value-off-n1": {
+    "protocol": "gomocup",
+    "cwd": ".local/build-neural",
+    "exe": "gomoku_neural.exe",
+    "args": [
+      "--profile",
+      "challenge",
+      "--model",
+      "../neural-lab/cpp-pilot-01/policy.bin",
+      "--nn",
+      "off",
+      "--value-model",
+      "../neural-lab/night-20261201-074500-value-s1/value.bin",
+      "--value-scale",
+      "0",
+      "--value-share",
+      "30"
+    ],
+    "threads": 1,
+    "info": [
+      "rule 0",
+      "thread_num 1"
+    ],
+    "files": [
+      "../neural-lab/cpp-pilot-01/policy.bin",
+      "../neural-lab/night-20261201-074500-value-s1/value.bin"
+    ]
   }
 }
