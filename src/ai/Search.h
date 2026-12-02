@@ -51,6 +51,7 @@ struct SearchResult {
     bool threatRestricted=false;
     bool predictedStop=false;
     long long reducedProbes=0, verifiedProbes=0, threatMicros=0;
+    long long forcedExtensions=0, quiescentReplies=0;
     int provenPlies=0;
     std::vector<CompletedIteration> completed;
     std::vector<RootAssessment> lastRoot;
@@ -77,6 +78,7 @@ struct SearchOptions {
     bool retainFourThreeReply=true;
     bool retainForcingFours=false;
     bool defendOpenFour=false;
+    bool rapfiDefense=false;
     bool initiativePicker=false; // 开启后由同一提名器负责根部和内层，不叠加旧候选补丁。
     bool hybridTactics=false;
     bool proveAttack=false, filterDefense=false;
@@ -93,6 +95,7 @@ struct SearchOptions {
     int valueMaxPly=64;
     // 网络累计耗时超过已用搜索时间的这一百分比后，其余叶节点暂用经典分，防止深度塌缩到个位。
     int valueSharePercent=100;
+    long long auditNodeLimit=0; // 只由独立根审计工具设置，不接受比赛协议修改。
 #endif
 #ifdef GOMOKU_ROOT_TRACE
     RootTrace* rootTrace=nullptr;
@@ -109,6 +112,7 @@ struct SearchStats {
     long long threatEvasions=0, forcedPrunes=0;
     long long initiativeNodes=0, forkResponseNodes=0;
     long long reducedProbes=0, verifiedProbes=0;
+    long long forcedExtensions=0, quiescentReplies=0;
 };
 class Searcher {
 public:
@@ -118,10 +122,10 @@ public:
     const SearchStats& stats() const { return stats_; }
 private:
     friend struct SearchRegression;
-    int negamax(Board& board,Stone color,int depth,int alpha,int beta,int ply);
+    int negamax(Board& board,Stone color,int depth,int alpha,int beta,int ply,bool extended=false);
     int quiesce(Board& board,Stone color,int alpha,int beta,int ply,int remaining);
     int leafScore(Board& board,Stone color,int ply);
-    int childScore(Board& board,Stone color,int depth,int alpha,int beta,int ply,bool first);
+    int childScore(Board& board,Stone color,int depth,int alpha,int beta,int ply,bool first,bool extended=false);
     void orderMoves(const Board& board,std::vector<Point>& moves,Stone color,int ply,Point ttMove,
                     bool generated=false,const MoveMask* priority=nullptr,
                     InitiativePhase phase=InitiativePhase::Ordinary);

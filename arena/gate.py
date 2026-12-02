@@ -93,13 +93,20 @@ def rapfi_version(plan, candidate):
     require(all(actual.get(k) == lock["runtime"][k] for k in [RAPFI_EXE, *RAPFI_DEPS]),
             "Rapfi 程序、配置或网络与版本锁不符")
     args = n["args"]
-    require(candidate == "neural-on" and n["protocol"] == "gomocup" and n["exe"] == "gomoku_neural.exe"
-            and n.get("info") == ["rule 0","thread_num 1"] and len(args) == 6
-            and args[:5] == ["--profile", "challenge", "--nn", "on", "--model"],
-            "仅接受加载冻结模型的 neural-on 挑战者")
-    match = re.fullmatch(r"models/([a-f0-9]{64})\.bin",args[-1])
+    require(n["protocol"]=="gomocup" and n["exe"]=="gomoku_neural.exe" and
+            n.get("info")==["rule 0","thread_num 1"],"神经候选的程序或协议不符")
+    if candidate=="value-inc-frozen":
+        require(len(args)==12 and args[:5]==["--profile","challenge","--nn","off","--value-model"] and
+                args[6:]==["--value-scale","3000","--value-share","30","--value-backend","incremental"],
+                "估值候选不符合冻结配置")
+        model=args[5]
+    else:
+        require(candidate=="neural-on" and len(args)==6 and
+                args[:5]==["--profile","challenge","--nn","on","--model"],"未知或未冻结的策略候选")
+        model=args[-1]
+    match = re.fullmatch(r"models/([a-f0-9]{64})\.bin",model)
     files = {PureWindowsPath(k).relative_to(n["cwd"]).as_posix():v for k,v in n["hashes"].items()}
-    require(match and n.get("files") == [args[-1]] and files.get(args[-1]) == match[1], "神经模型路径和指纹不一致")
+    require(match and n.get("files") == [model] and files.get(model) == match[1], "神经模型路径和指纹不一致")
     return dict(rapfi_lock_sha256=hashlib.sha256(lock_data).hexdigest(), model_sha256=match[1])
 
 
@@ -232,8 +239,20 @@ def rapfi_interval(scores):
                 paired_score_counts={str(s):scores.count(s) for s in (0,.25,.5,.75,1)})
 
 
+def value_notice(text):
+    tokens=[p.split("=",1) for p in text.split()[2:] if "=" in p]
+    fields=dict(tokens)
+    require(len(fields)==len(tokens) and all(fields.get(k)==v for k,v in dict(mode="off",value_loaded="1",
+            value_scale="3000",value_share="30",value_backend="incremental",value_fail="0").items()),
+            "实战估值模型或开关与冻结配置不符")
+    require(all(re.fullmatch(r"[0-9]+",fields.get(k,"")) for k in ("value_calls","value_hits","value_skips","value_us")),
+            "逐手估值计数缺失或非法")
+    return int(fields["value_calls"])
+
+
 def rapfi_wiring(run,plan):
     evidence=0
+    value_calls=0
     for i,row in enumerate(plan["schedule"],1):
         d=run/f"game-{i:04}"
         events=list(map(json.loads,(d/"turns.jsonl").read_bytes().splitlines()))
@@ -252,9 +271,15 @@ def rapfi_wiring(run,plan):
             turns=[e for e in events if e["side"]==side]
             require(len(notices)==len(turns),"缺失或重复的逐手神经模型证据")
             for (at,s),e in zip(notices,turns):
-                require(e["start_ns"]<=at<=e["arrival_ns"] and re.search(r"\bmode=on\b",s)
-                        and re.search(r"\bloaded=1\b",s),"实战没有按计划加载神经模型")
+                require(e["start_ns"]<=at<=e["arrival_ns"],"模型证据不属于当手")
+                if row[side]=="value-inc-frozen":
+                    value_calls+=value_notice(s)
+                else:
+                    require(re.search(r"\bmode=on\b",s) and re.search(r"\bloaded=1\b",s),
+                            "实战没有按计划加载神经模型")
                 evidence+=1
+    if "value-inc-frozen" in plan["profiles"]:
+        require(value_calls>0,"整场没有估值前向调用")
     return evidence
 
 

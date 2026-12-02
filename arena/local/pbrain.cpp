@@ -6,6 +6,7 @@
 #ifdef GOMOKU_NEURAL
 #include "PolicyNet.h"
 #include "ValueNet.h"
+#include "IncrementalValue.h"
 #endif
 #include <algorithm>
 #include <charconv>
@@ -25,7 +26,9 @@ struct NeuralAdapter final : RootPolicy {
 };
 struct ValueAdapter final : LeafValue {
     neural::ValueNet net;
+    std::unique_ptr<neural::IncrementalValue> incremental;
     bool value(const Board& b,Stone s,float& out) const override {
+        if(incremental) return incremental->evaluate(b,s,out);
         return net.evaluate(b,s,out,neural::ValueNet::Clock::time_point::max());
     }
 };
@@ -49,7 +52,7 @@ int main(int argc,char** argv) {
     NeuralAdapter adapter;
     ValueAdapter valueAdapter;
     std::vector<char*> rest{argv[0]};
-    std::string path,mode,valuePath;
+    std::string path,mode,valuePath,backend;
     int valueScale=0, valueMaxPly=64, valueShare=100;
     bool valueSeen=false;
     for(int i=1;i<argc;i+=2) {
@@ -58,6 +61,7 @@ int main(int argc,char** argv) {
         if(key=="--model" && path.empty()) path=argv[i+1];
         else if(key=="--nn" && mode.empty()) mode=argv[i+1];
         else if(key=="--value-model" && valuePath.empty()) valuePath=argv[i+1];
+        else if(key=="--value-backend" && backend.empty()) backend=argv[i+1];
         else if(key=="--value-scale" && !valueSeen) {
             if(!integer(argv[i+1],valueScale) || valueScale<0 || valueScale>1000000) return 2;
             valueSeen=true;
@@ -66,15 +70,18 @@ int main(int argc,char** argv) {
         else if(key=="--value-share") { if(!integer(argv[i+1],valueShare) || valueShare<1 || valueShare>100) return 2; }
         else { rest.push_back(argv[i]); rest.push_back(argv[i+1]); }
     }
-    if((mode!="on" && mode!="off" && mode!="optional") || path.empty() ||
+    if(backend.empty()) backend="full";
+    if((backend!="full" && backend!="incremental") || (valueScale>0 && valuePath.empty()) ||
+       (mode!="on" && mode!="off" && mode!="optional") || (path.empty() && !(mode=="off" && !valuePath.empty())) ||
        !challenger::parse(static_cast<int>(rest.size()),rest.data(),options,profile)) return 2;
     // 比赛配置必须能加载对应权重；交互实验可以明确选择缺模型时回退。
-    const bool loaded=adapter.net.load(path);
-    if(!loaded && mode!="optional") { std::cerr<<"invalid neural model\n"; return 2; }
+    const bool loaded=!path.empty() && adapter.net.load(path);
+    if(!loaded && !path.empty() && mode!="optional") { std::cerr<<"invalid neural model\n"; return 2; }
     if(loaded && mode!="off") options.rootPolicy=&adapter;
     // 估值网独立于策略开关：给了模型就必须能加载，scale=0 等价于关闭（同二进制对照用）。
     if(!valuePath.empty() && !valueAdapter.net.load(valuePath)) { std::cerr<<"invalid value model\n"; return 2; }
     if(valueAdapter.net.loaded() && valueScale>0) {
+        if(backend=="incremental") valueAdapter.incremental=std::make_unique<neural::IncrementalValue>(valueAdapter.net);
         options.leafValue=&valueAdapter;
         options.valueScale=valueScale;
         options.valueMaxPly=valueMaxPly;
@@ -157,7 +164,8 @@ int main(int argc,char** argv) {
         std::cout<<"MESSAGE neural mode="<<mode<<" loaded="<<loaded<<" state="<<result.neuralState
                  <<" top="<<result.neuralMove.x<<','<<result.neuralMove.y<<" us="<<result.neuralMicros
                  <<" picked="<<(result.neuralMove.isValid() && result.move==result.neuralMove)
-                 <<" value_scale="<<options.valueScale<<" value_calls="<<result.valueCalls
+                 <<" value_loaded="<<valueAdapter.net.loaded()<<" value_backend="<<backend
+                 <<" value_share="<<valueShare<<" value_scale="<<options.valueScale<<" value_calls="<<result.valueCalls
                  <<" value_hits="<<result.valueCacheHits<<" value_skips="<<result.valueSkips
                  <<" value_fail="<<result.valueFailures<<" value_us="<<result.valueMicros<<'\n';
 #endif
@@ -167,7 +175,10 @@ int main(int argc,char** argv) {
                  <<" reduced="<<result.reducedProbes
                  <<" verified="<<result.verifiedProbes<<" soft_stop="<<result.predictedStop
                  <<" threat_us="<<result.threatMicros<<" threat_work="<<result.threatWork
-                 <<" filter="<<result.threatRestricted<<" mate_plies="<<result.provenPlies<<" layers=";
+                 <<" filter="<<result.threatRestricted<<" mate_plies="<<result.provenPlies;
+        if(options.rapfiDefense)
+            std::cout<<" forced_ext="<<result.forcedExtensions<<" qvcf_replies="<<result.quiescentReplies;
+        std::cout<<" layers=";
         for(const auto& layer:result.completed)
             std::cout<<layer.depth<<':'<<layer.micros<<':'<<layer.nodes<<':'<<layer.move.x<<','
                      <<layer.move.y<<':'<<layer.score<<';';

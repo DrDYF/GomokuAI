@@ -15,7 +15,7 @@ struct ScoredMove {
     }
 };
 enum class MoveTierMode { Structural, LegacyScore };
-enum class MoveTailPolicy { Standard, KeepForcingFours, DefendOpenFour };
+enum class MoveTailPolicy { Standard, KeepForcingFours, DefendOpenFour, RapfiDefense };
 using MoveMask = std::bitset<BoardConst::SIZE * BoardConst::SIZE>;
 
 enum class InitiativePhase { Ordinary, WinNow, BlockFive, AnswerFork };
@@ -37,5 +37,6 @@ public:
 private:
     friend class Searcher;
     static bool forkBlocks(const Board& board,Stone opponent,const std::vector<Point>& threats,MoveMask& blocks);
+    bool fourThreeBlocks(const Board& board,Stone opponent,const std::vector<Point>& threats,MoveMask& blocks);
     Evaluator& evaluator_;
 };

@@ -54,12 +54,14 @@ if(GOMOKU_NEURAL)
     # 神经实验单独编译，已验收的经典程序不链接神经模型，也不共享不同布局的结构体。
     add_library(neural_core STATIC ${engine_sources} engines/challenger/Policy.cpp engines/neural/PolicyNet.cpp
         engines/neural/Sha256.cpp engines/neural/Json.cpp engines/neural/Trainer.cpp
-        engines/neural/ValueNet.cpp engines/neural/ValueTrainer.cpp)
+        engines/neural/ValueNet.cpp engines/neural/ValueTrainer.cpp engines/neural/IncrementalValue.cpp)
     target_compile_definitions(neural_core PUBLIC GOMOKU_NEURAL)
     target_include_directories(neural_core PUBLIC src engines/challenger engines/neural)
     add_executable(gomoku_neural arena/local/pbrain.cpp)
     target_compile_definitions(gomoku_neural PRIVATE CHALLENGER_BUILD)
     target_link_libraries(gomoku_neural PRIVATE neural_core)
+    add_executable(value_root_audit engines/neural/value_root_audit.cpp)
+    target_link_libraries(value_root_audit PRIVATE neural_core)
     # 训练器与推理同库，保证训练端前向和对局端前向是同一份代码。
     add_executable(neural_train engines/neural/neural_train.cpp)
     target_link_libraries(neural_train PRIVATE neural_core)

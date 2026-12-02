@@ -235,6 +235,39 @@ void stagedOpenFour(MoveGenerator& gen) {
                 "open-four defense stage must not displace a mandatory five block");
     }
 }
+void stagedFourThree(Evaluator& evaluator,MoveGenerator& gen) {
+    for(Stone side:{Stone::Black,Stone::White}) {
+        const Stone opponent=side==Stone::Black ? Stone::White : Stone::Black;
+        Board board;
+        for(int x=0;x<3;++x) require(board.place({x,1},side),"counter-four fixture");
+        MoveMask priority;
+        const auto staged=[&] {
+            return gen.generateMoves(board,side,1,MoveTierMode::Structural,nullptr,nullptr,
+                                     MoveTailPolicy::RapfiDefense,&priority);
+        };
+        require(staged()==gen.generateMoves(board,side,1) && priority.none(),
+                "Rapfi defense stage changed a position without enemy pressure");
+        for(Point p:{Point(4,7),Point(5,7),Point(6,7),Point(7,6),Point(7,8)})
+            require(board.place(p,opponent),"opponent four-three fixture");
+        require(board.place({3,7},side),"close one end of the opponent four");
+        const Point launch(7,7),fourEnd(8,7),threeEnd(7,5),counter(3,1);
+        const auto threat=evaluator.moveThreats(board,launch)[opponent==Stone::Black ? 0 : 1];
+        require(threat.fours==1 && threat.openFours==0 && threat.threes==1,"expected a blocked-four/live-three");
+        const auto original=board.getHash();
+        const auto history=board.getHistory();
+        const auto moves=staged();
+        for(Point p:{launch,fourEnd,threeEnd,counter}) {
+            require(priority.test(cellId(p)) && std::count(moves.begin(),moves.end(),p)==1,
+                    "Rapfi stage dropped a direct defense or counter-four at width one");
+        }
+        require(!priority.test(cellId({14,14})) && original==board.getHash() && history==board.getHistory(),
+                "Rapfi stage marked an unrelated point or modified the board");
+        require(board.place(launch,opponent),"turn the threat into a mandatory block");
+        const auto urgent=staged();
+        require(priority.none() && !urgent.empty() && urgent.front()==fourEnd,
+                "Rapfi stage must not displace the immediate five block");
+    }
+}
 int main() {
     Evaluator e; MoveGenerator gen(e); std::mt19937 rng(22);
     for(int game=0;game<12;++game) {
@@ -273,6 +306,7 @@ int main() {
     require(!legacy.empty() && legacy.front()==cross,"leaf ordering must still prioritize the legacy score tier");
     forcingFourCandidates(e,gen);
     stagedOpenFour(gen);
+    stagedFourThree(e,gen);
     initiativeCandidates(gen);
 
     Board sameLine;

@@ -2,6 +2,7 @@
 #include "Json.h"
 #include "Sha256.h"
 #include "ValueTrainer.h"
+#include "IncrementalValue.h"
 #include "ai/AIEngine.h"
 #include <chrono>
 #include <cmath>
@@ -94,6 +95,57 @@ void formats(const fs::path& root) {
     require(v.load((root/"v.bin").string()) && v.evaluate(play({{7,7},{8,8},{7,8}}),Stone::White,out,
             ValueNet::Clock::time_point::max()) && out>-1 && out<1,"推理失败或越界");
     require(!v.evaluate(play({{7,7},{8,8},{7,8}}),Stone::Black,out,ValueNet::Clock::time_point::max()),"行动方不符未拒绝");
+}
+
+void incremental(const fs::path& root) {
+    ValueNet net;
+    require(net.load((root/"fmt/v.bin").string()),"缺少测试权重");
+    IncrementalValue cached(net);
+    auto compare=[&](const Board& b) {
+        float a=0,z=0;
+        const auto side=b.getCurrentPlayer();
+        require(net.evaluate(b,side,a,ValueNet::Clock::time_point::max()) && cached.evaluate(b,side,z),"推理失败");
+        require(std::abs(a-z)<=1e-6f,"增量与整盘输出不符："+std::to_string(a)+" / "+
+                std::to_string(z)+" 手数 "+std::to_string(b.getHistory().size()));
+    };
+    Rng rng(49);
+    Board b;
+    for(int i=0;i<1400;++i) {
+        if(i%37==0) b.reset();
+        if(i%5==0) { b.undo(); b.undo(); }
+        if(b.checkWin()!=Stone::Empty) b.undo();
+        compare(b);
+        Point p(int(rng.below(15)),int(rng.below(15)));
+        b.place(p,b.getCurrentPlayer());
+        if(i%3==0 && b.checkWin()==Stone::Empty) compare(b);
+    }
+    const auto a=play({{0,0},{14,14},{2,2},{4,6}});
+    const auto z=play({{2,2},{4,6},{0,0},{14,14}});
+    compare(a); compare(z); compare(a);
+    float v=0;
+    require(!cached.evaluate(a,Stone::White,v),"错误视角应拒绝");
+    require(!cached.evaluate(play({{0,0},{0,1},{1,0},{2,1},{2,0},{4,1},{3,0},{6,1},{4,0}}),Stone::White,v),
+            "终局应拒绝");
+}
+
+int datasetParity(const char* model,const char* dataset) {
+    ValueNet net;
+    ValueDataset data;
+    std::string error;
+    if(!net.load(model) || !loadValueDataset(dataset,data,error)) throw std::runtime_error("无法读取模型或数据："+error);
+    IncrementalValue inc(net);
+    float worst=0;
+    for(const auto& row:data.rows) {
+        Board b;
+        if(!replay(row.history,b)) throw std::runtime_error("样本无法重放");
+        float a,z;
+        if(!inc.evaluate(b,b.getCurrentPlayer(),a) ||
+           !net.evaluate(b,b.getCurrentPlayer(),z,ValueNet::Clock::time_point::max()))
+            throw std::runtime_error("有效局面推理失败");
+        worst=std::max(worst,std::abs(a-z));
+    }
+    std::cout<<"rows="<<data.rows.size()<<" max_abs="<<worst<<"\n";
+    return worst<=1e-6f ? 0 : 1;
 }
 std::string historyJson(const std::vector<Point>& moves) {
     std::string out="[";
@@ -225,12 +277,14 @@ void training(const fs::path& root) {
 }
 }
 
-int main() {
+int main(int argc,char** argv) {
     const fs::path root=fs::temp_directory_path()/("gomoku-neural-value-"+
         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     try {
+        if(argc!=1) return argc==4 && std::string(argv[1])=="--parity" ? datasetParity(argv[2],argv[3]) : 2;
         gradients();
         formats(root/"fmt");
+        incremental(root);
         perspective(root);
         search();
         training(root);

@@ -16,6 +16,9 @@ InitiativeSelection Searcher::initiativeMoves(const Board& board,Stone color,int
     return selected;
 }
 bool Searcher::expired() {
+#ifdef GOMOKU_NEURAL
+    if(options_.auditNodeLimit && nodes_+stats_.quiescenceNodes>=options_.auditNodeLimit) timeUp_=true;
+#endif
     if((cancel_ && cancel_->load()) || std::chrono::steady_clock::now()>=deadline_) timeUp_=true;
     return timeUp_;
 }
@@ -61,17 +64,17 @@ void Searcher::recordCutoff(Point move,Stone color,int depth,int ply) {
     value=std::min(1000000,value+depth*depth);
     ++stats_.historyUpdates;
 }
-int Searcher::childScore(Board& board,Stone color,int depth,int alpha,int beta,int ply,bool first) {
-    if(first || !options_.pvs) return -negamax(board,color,depth,-beta,-alpha,ply);
+int Searcher::childScore(Board& board,Stone color,int depth,int alpha,int beta,int ply,bool first,bool extended) {
+    if(first || !options_.pvs) return -negamax(board,color,depth,-beta,-alpha,ply,extended);
     ++stats_.nullWindowProbes;
-    int score=-negamax(board,color,depth,-alpha-1,-alpha,ply);
+    int score=-negamax(board,color,depth,-alpha-1,-alpha,ply,extended);
 #ifdef GOMOKU_ROOT_TRACE
     if(ply==1 && options_.rootTrace && !timeUp_)
         options_.rootTrace->scouted(score,score>alpha && score<beta);
 #endif
     if(!timeUp_ && score>alpha && score<beta) {
         ++stats_.researches;
-        score=-negamax(board,color,depth,-beta,-alpha,ply);
+        score=-negamax(board,color,depth,-beta,-alpha,ply,extended);
     }
     return score;
 }
@@ -107,10 +110,11 @@ SearchResult Searcher::search(const Board& board,Stone color,int timeLimitMs,con
     SearchResult result;
     if(board.checkWin()!=Stone::Empty || board.getHistory().size()==225) { result.status=SearchStatus::Terminal; return result; }
     if(cancel_ && cancel_->load()) { result.status=SearchStatus::Cancelled; return result; }
+    const auto tailPolicy=options_.rapfiDefense ? MoveTailPolicy::RapfiDefense :
+        options_.defendOpenFour ? MoveTailPolicy::DefendOpenFour : MoveTailPolicy::Standard;
     auto candidates=options_.initiativePicker ? initiativeMoves(board,color,options_.rootCandidates).moves :
         moveGen_.generateMoves(board,color,options_.rootCandidates,MoveTierMode::Structural,
-                               nullptr,nullptr,options_.defendOpenFour ?
-                               MoveTailPolicy::DefendOpenFour : MoveTailPolicy::Standard);
+                               nullptr,nullptr,tailPolicy);
     if(plan && plan->allowed.any()) {
         // 防守集合是硬约束；候选生成的名额不得再次裁掉其中的合法着。
         auto remaining=plan->allowed;
@@ -235,6 +239,8 @@ SearchResult Searcher::search(const Board& board,Stone color,int timeLimitMs,con
     result.quiescenceNodes=stats_.quiescenceNodes;
     result.reducedProbes=stats_.reducedProbes;
     result.verifiedProbes=stats_.verifiedProbes;
+    result.forcedExtensions=stats_.forcedExtensions;
+    result.quiescentReplies=stats_.quiescentReplies;
 #ifdef GOMOKU_NEURAL
     result.valueCalls=valueCalls_; result.valueCacheHits=valueHits_; result.valueFailures=valueFailures_;
     result.valueSkips=valueSkips_; result.valueMicros=valueMicros_;
@@ -320,7 +326,11 @@ int Searcher::quiesce(Board& board,Stone color,int alpha,int beta,int ply,int re
         evaluator_.makeMove(board,block);
         ++stats_.forcedBlocks;
         int value;
-        if(remaining>0 && ply<63) value=-quiesce(board,opponent,-beta,-alpha,ply+1,remaining-1);
+        // 必应手本身没有产生新冲四，继续走完它才能看到攻击是否真的结束。
+        if(options_.rapfiDefense && ply<63) {
+            ++stats_.quiescentReplies;
+            value=-quiesce(board,opponent,-beta,-alpha,ply+1,remaining);
+        } else if(remaining>0 && ply<63) value=-quiesce(board,opponent,-beta,-alpha,ply+1,remaining-1);
         else value=-leafScore(board,opponent,ply+1);
         board.undo(); evaluator_.unmakeMove();
         return value;
@@ -362,7 +372,7 @@ int Searcher::quiesce(Board& board,Stone color,int alpha,int beta,int ply,int re
     return best;
 }
 
-int Searcher::negamax(Board& board,Stone color,int depth,int alpha,int beta,int ply) {
+int Searcher::negamax(Board& board,Stone color,int depth,int alpha,int beta,int ply,bool extended) {
     if(expired()) return 0;
     Stone winner=board.checkWin();
     if(winner!=Stone::Empty) { ++nodes_; return winner==color ? SearchScore::Mate-ply : -SearchScore::Mate+ply; }
@@ -373,7 +383,7 @@ int Searcher::negamax(Board& board,Stone color,int depth,int alpha,int beta,int 
         return leafScore(board,color,ply);
     }
     ++nodes_;
-    const bool staged=!options_.initiativePicker && options_.defendOpenFour;
+    const bool staged=!options_.initiativePicker && (options_.defendOpenFour || options_.rapfiDefense);
     const bool retainAll=!options_.initiativePicker && options_.retainForcingFours && !staged;
     const bool retainReply=!options_.initiativePicker && !retainAll && options_.retainFourThreeReply && ply==1;
     uint64_t hash=board.getHash()^(color==Stone::White ? 0x9e3779b97f4a7c15ULL : 0ULL);
@@ -382,6 +392,8 @@ int Searcher::negamax(Board& board,Stone color,int depth,int alpha,int beta,int 
     if(retainAll) hash^=0x94d049bb133111ebULL;
     if(staged) hash^=0xbf58476d1ce4e5b9ULL;
     if(options_.initiativePicker) hash^=0x243f6a8885a308d3ULL;
+    // 同一盘面若已用完这一条线的延伸，不能借用还能延伸时的分数界。
+    if(options_.rapfiDefense) hash^=extended ? 0xa0761d6478bd642fULL : 0xe7037ed1a0b428dbULL;
     int ttScore; Point ttMove; TTEntry::Flag ttFlag;
     const int originalAlpha=alpha;
     if(tt_.probe(hash,depth,ttScore,ttMove,ttFlag,ply)) {
@@ -391,7 +403,8 @@ int Searcher::negamax(Board& board,Stone color,int depth,int alpha,int beta,int 
     }
     Point omittedFourThree;
     MoveMask priority;
-    const auto tailPolicy=staged ? MoveTailPolicy::DefendOpenFour :
+    const auto tailPolicy=options_.rapfiDefense ? MoveTailPolicy::RapfiDefense :
+                          staged ? MoveTailPolicy::DefendOpenFour :
                           retainAll ? MoveTailPolicy::KeepForcingFours : MoveTailPolicy::Standard;
     InitiativePhase phase=InitiativePhase::Ordinary;
     std::vector<Point> moves;
@@ -437,6 +450,9 @@ int Searcher::negamax(Board& board,Stone color,int depth,int alpha,int beta,int 
     } else if(omittedFourThree.isValid()) {
         moves.push_back(omittedFourThree);
     }
+    const bool extend=options_.rapfiDefense && !extended && blocks.size()==1 && ply<63;
+    const int childDepth=depth-1+static_cast<int>(extend);
+    if(extend) ++stats_.forcedExtensions;
     tt_.probe(hash,0,ttScore,ttMove,ttFlag,ply);
     orderMoves(board,moves,color,ply,ttMove,generated,priority.any() ? &priority : nullptr,phase);
     int bestScore=-INF; Point bestMove=moves.front(); bool first=true;
@@ -454,13 +470,13 @@ int Searcher::negamax(Board& board,Stone color,int depth,int alpha,int beta,int 
         int score;
         if(reduction) {
             ++stats_.reducedProbes;
-            score=-negamax(board,opponent,depth-1-reduction,-alpha-1,-alpha,ply+1);
+            score=-negamax(board,opponent,childDepth-reduction,-alpha-1,-alpha,ply+1,extended);
             // 浅层有争夺价值或报出杀分，都不能拿来代替正常深度的结论。
             if(!timeUp_ && (score>alpha || std::abs(score)>=SearchScore::MateThreshold)) {
                 ++stats_.verifiedProbes;
-                score=childScore(board,opponent,depth-1,alpha,beta,ply+1,false);
+                score=childScore(board,opponent,childDepth,alpha,beta,ply+1,false,extended);
             }
-        } else score=childScore(board,opponent,depth-1,alpha,beta,ply+1,first);
+        } else score=childScore(board,opponent,childDepth,alpha,beta,ply+1,first,extended || extend);
         board.undo(); evaluator_.unmakeMove();
         if(timeUp_) return 0;
         first=false;

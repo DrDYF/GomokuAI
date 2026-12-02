@@ -51,6 +51,11 @@ void tactics() {
 void search() {
     auto opt=profile("selective");
     check(opt.stopBeforeNext && opt.reduceQuiet && !opt.proveAttack && !opt.filterDefense,"wrong ablation");
+    const auto challenge=profile("challenge"), rapfi=profile("rapfi-defense");
+    check(!challenge.rapfiDefense && rapfi.rapfiDefense && challenge.proveAttack==rapfi.proveAttack &&
+          challenge.filterDefense==rapfi.filterDefense && challenge.maxDepth==rapfi.maxDepth &&
+          challenge.stopBeforeNext==rapfi.stopBeforeNext && challenge.reduceQuiet==rapfi.reduceQuiet &&
+          challenge.threatMs==rapfi.threatMs,"Rapfi profile must not change the classic profile or its budgets");
     check(!opt.stopBeforeNext(10,70,1000,2000,4000),"soft stop prematurely consumed the budget");
     check(opt.stopBeforeNext(10,70,1000,4000,1000),"soft stop missed an unaffordable iteration");
     check(opt.reduceQuiet(2,10)==0 && opt.reduceQuiet(5,3)==0 && opt.reduceQuiet(5,8)>0,"reduction boundary");

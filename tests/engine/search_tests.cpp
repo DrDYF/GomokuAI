@@ -21,6 +21,36 @@ struct SearchRegression {
                 "unique mandatory block must search exactly one child");
         require(board.getHistory().size()==4,"forced response did not restore board");
     }
+    static void rapfiContinuations() {
+        Board board;
+        for(int x=0;x<4;++x) require(board.place({x,7},Stone::Black),"invalid compulsory block fixture");
+        const auto hash=board.getHash();
+        const auto history=board.getHistory();
+        Evaluator evaluator; MoveGenerator generator(evaluator); Searcher search(evaluator,generator);
+        evaluator.beginPosition(board);
+        const int inf=SearchScore::Infinity;
+        search.deadline_=std::chrono::steady_clock::now()+std::chrono::seconds(2);
+        search.quiesce(board,Stone::White,-inf,inf,0,0);
+        require(search.stats().quiescenceNodes==1 && search.stats().quiescentReplies==0,
+                "classic quiescence must still stop at the original boundary");
+        search.options_.rapfiDefense=true;
+        search.stats_={};
+        search.quiesce(board,Stone::White,-inf,inf,0,0);
+        require(search.stats().quiescenceNodes==2 && search.stats().quiescentReplies==1,
+                "Rapfi quiescence did not search past the compulsory reply");
+        search.stats_={};
+        search.quiesce(board,Stone::White,-inf,inf,63,0);
+        require(search.stats().quiescenceNodes==1 && search.stats().quiescentReplies==0,
+                "compulsory reply exceeded the ply boundary");
+        search.stats_={};
+        search.negamax(board,Stone::White,1,-inf,inf,0);
+        require(search.stats().forcedExtensions==1,"main search did not extend the sole five block");
+        search.stats_={};
+        search.negamax(board,Stone::White,1,-inf,inf,0,true);
+        require(search.stats().forcedExtensions==0 && search.stats().forcedPrunes==1 &&
+                search.stats().quiescenceNodes==1,"used extension reused an incompatible TT bound or extended twice");
+        require(hash==board.getHash() && history==board.getHistory(),"forced continuations did not restore the board");
+    }
     static void tacticalTiers() {
         Board board;
         for(Point p:{Point(6,7),Point(8,7),Point(7,6),Point(7,8),Point(9,1),Point(10,1),Point(11,1)})
@@ -258,6 +288,7 @@ int main() {
     checkQuiescentOrder();
     SearchRegression::threatenedLeaf();
     SearchRegression::forcedResponses();
+    SearchRegression::rapfiContinuations();
     SearchRegression::tacticalTiers();
     SearchRegression::initiativeSearch();
     SearchRegression::fourThreeReplies();
