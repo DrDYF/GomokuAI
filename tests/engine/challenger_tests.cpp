@@ -56,6 +56,13 @@ void search() {
           challenge.filterDefense==rapfi.filterDefense && challenge.maxDepth==rapfi.maxDepth &&
           challenge.stopBeforeNext==rapfi.stopBeforeNext && challenge.reduceQuiet==rapfi.reduceQuiet &&
           challenge.threatMs==rapfi.threatMs,"Rapfi profile must not change the classic profile or its budgets");
+    const auto attacker=profile("rapfi-attack");
+    check(!challenge.rankVCFAttacks && !rapfi.rankVCFAttacks &&
+          attacker.rankVCFAttacks && !attacker.rapfiDefense &&
+          attacker.proveAttack==challenge.proveAttack && attacker.filterDefense==challenge.filterDefense &&
+          attacker.vcfMaxAttackMoves==challenge.vcfMaxAttackMoves &&
+          attacker.vcfWorkUnits==challenge.vcfWorkUnits && attacker.vcfTimeBudgetMs==challenge.vcfTimeBudgetMs,
+          "Rapfi attack profile must isolate VCF stage selection at the original budgets");
     check(!opt.stopBeforeNext(10,70,1000,2000,4000),"soft stop prematurely consumed the budget");
     check(opt.stopBeforeNext(10,70,1000,4000,1000),"soft stop missed an unaffordable iteration");
     check(opt.reduceQuiet(2,10)==0 && opt.reduceQuiet(5,3)==0 && opt.reduceQuiet(5,8)>0,"reduction boundary");

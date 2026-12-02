@@ -11,6 +11,7 @@ struct VCFOptions {
     int maxAttackMoves=8;
     int maxWorkUnits=30000;
     int timeBudgetMs=100;
+    bool rankAttacks=false;
 };
 
 struct VCFResult {
@@ -19,6 +20,7 @@ struct VCFResult {
     int attackMoves=0;
     long long nodes=0;
     long long workUnits=0;
+    long long attacksTried=0;
     std::vector<Point> attackLine;
 };
 

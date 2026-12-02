@@ -101,18 +101,34 @@ SearchResult AIEngine::think(const Board& board,int timeLimitMs,const std::atomi
             return r;
         }
     }
+    VCFResult vcf;
+    bool vcfRan=false;
+    long long vcfMicros=0;
+    const auto recordVCF=[&](SearchResult& result) {
+        if(!vcfRan) return;
+        result.vcfRan=true;
+        result.vcfAborted=vcf.status==VCFStatus::Aborted;
+        result.vcfNodes=vcf.nodes;
+        result.vcfWorkUnits=vcf.workUnits;
+        result.vcfAttacksTried=vcf.attacksTried;
+        result.vcfMicros=vcfMicros;
+    };
     const auto remaining=std::chrono::duration_cast<std::chrono::milliseconds>(deadline-std::chrono::steady_clock::now()).count();
     if(options.vcf && remaining>0) {
         VCFOptions vcfOptions;
         vcfOptions.maxAttackMoves=options.vcfMaxAttackMoves;
         vcfOptions.maxWorkUnits=options.vcfWorkUnits;
         vcfOptions.timeBudgetMs=std::min(options.vcfTimeBudgetMs,static_cast<int>(remaining));
-        VCFResult vcf=vcfSearcher_.find(board,current,vcfOptions,cancel);
+        vcfOptions.rankAttacks=options.rankVCFAttacks;
+        const auto vcfStart=std::chrono::steady_clock::now();
+        vcf=vcfSearcher_.find(board,current,vcfOptions,cancel);
+        vcfMicros=std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-vcfStart).count();
+        vcfRan=true;
         if(vcf.status==VCFStatus::Proven && vcf.move.isValid()) {
             SearchResult result{vcf.move,SearchScore::Mate-vcf.attackMoves,vcf.attackMoves,
                                 tacticalNodes+vcf.nodes,SearchReason::VCFProof,SearchStatus::Move};
-            result.vcfNodes=vcf.nodes;
-            result.vcfWorkUnits=vcf.workUnits;
+            recordVCF(result);
             result.nodes+=extra.nodes; result.threatNodes=extra.nodes; result.threatWork=extra.work;
             result.threatMicros=threatMicros;
             return result;
@@ -121,6 +137,7 @@ SearchResult AIEngine::think(const Board& board,int timeLimitMs,const std::atomi
     }
     const RootSearchPlan plan{deadline,extra.defenses};
     SearchResult result=searcher_.search(board,current,timeLimitMs,cancel,options,&plan);
+    recordVCF(result);
     result.nodes+=tacticalNodes+extra.nodes;
     result.threatNodes=extra.nodes; result.threatWork=extra.work; result.threatMicros=threatMicros;
     result.threatRestricted=extra.defenses.any();

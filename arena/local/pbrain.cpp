@@ -176,6 +176,12 @@ int main(int argc,char** argv) {
                  <<" verified="<<result.verifiedProbes<<" soft_stop="<<result.predictedStop
                  <<" threat_us="<<result.threatMicros<<" threat_work="<<result.threatWork
                  <<" filter="<<result.threatRestricted<<" mate_plies="<<result.provenPlies;
+        if(options.rankVCFAttacks || options.captureRoot) {
+            const char* vcfState=!result.vcfRan ? "skipped" : result.vcfAborted ? "aborted" :
+                                 result.reason==SearchReason::VCFProof ? "proven" : "not_proven";
+            std::cout<<" vcf_state="<<vcfState<<" vcf_us="<<result.vcfMicros<<" vcf_work="<<result.vcfWorkUnits
+                     <<" vcf_attacks="<<result.vcfAttacksTried<<" vcf_nodes="<<result.vcfNodes;
+        }
         if(options.rapfiDefense)
             std::cout<<" forced_ext="<<result.forcedExtensions<<" qvcf_replies="<<result.quiescentReplies;
         std::cout<<" layers=";

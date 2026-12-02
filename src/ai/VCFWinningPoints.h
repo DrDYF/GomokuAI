@@ -63,6 +63,26 @@ public:
         return result;
     }
 
+    std::bitset<Size*Size> fourLaunches(Stone color) const {
+        const int side=index(color);
+        std::bitset<Size*Size> result;
+        for(int d=0;d<4;++d) for(int i=0;i<(d<2?Size:Diagonals);++i) {
+            const auto& line=Lines[d][i];
+            const unsigned own=masks_[side][d][i], enemy=masks_[1-side][d][i];
+            if(line.length<5 || std::bitset<Size>(own).count()<3) continue;
+            unsigned launches=0;
+            // 三子两空的五格窗口里，填一处才能令另一处成为成五点。
+            for(int k=0;k+5<=line.length;++k) {
+                const unsigned window=31u<<k;
+                if(!(enemy&window) && std::bitset<5>(own>>k).count()==3)
+                    launches|=window&~own;
+            }
+            for(int k=0;launches;++k,launches>>=1) if(launches&1u)
+                result.set((line.y+k*line.dy)*Size+line.x+k*line.dx);
+        }
+        return result;
+    }
+
 private:
     static int index(Stone color) { return color==Stone::Black?0:1; }
     std::array<std::array<std::array<uint16_t,Diagonals>,4>,2> masks_{};

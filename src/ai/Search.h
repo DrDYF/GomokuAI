@@ -46,6 +46,8 @@ struct SearchResult {
     long long quiescenceNodes=0;
     long long vcfNodes=0;
     long long vcfWorkUnits=0;
+    long long vcfAttacksTried=0, vcfMicros=0;
+    bool vcfRan=false, vcfAborted=false;
     long long elapsedMs=0; // 由调用方填写的墙钟耗时，用于棋谱
     long long threatNodes=0, threatWork=0;
     bool threatRestricted=false;
@@ -74,6 +76,7 @@ struct SearchOptions {
     int vcfMaxAttackMoves=8;
     int vcfWorkUnits=30000;
     int vcfTimeBudgetMs=100;
+    bool rankVCFAttacks=false;
     bool threatEvasion=false; // Experimental: slower in paired strength tests.
     bool retainFourThreeReply=true;
     bool retainForcingFours=false;

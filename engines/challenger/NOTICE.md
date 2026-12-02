@@ -7,3 +7,5 @@
 `gomoku_challenger`、`gobang_challenger` 为带上述 GPL 代码的独立候选构建，不按仓根 MIT 单独标记其整体；原 `gomoku_pbrain`、`gobang` 不链接此模块。正式交付前由负责人核对赛规和对应源码义务。
 
 `rapfi-defense` 实验档参考 [Rapfi 250615 固定源码](../../references/rapfi/README.md) 中 `Rapfi/game/movegen.cpp` 的 `DEFEND_B4F3`、`Rapfi/search/movepick.cpp` 的威胁分层和 `Rapfi/search/ab/search.cpp` 的唯一应手延伸、`vcfdefend`。使用本仓的棋形、候选和搜索接口重写，不导入上游代码文件、模型或开局库；实验档不改变经典 `challenge` 的默认行为。
+
+`rapfi-attack` 参考同一版本 `Rapfi/search/movepick.cpp` 的 `QVCF_MOVES`：先生成冲四候选，再按威胁优先级排序。这里用本仓的五格位掩码和棋型接口重写，作用域限于独立 VCF 的进攻分支；未移植上游整盘搜索、置换表或模型，不和防守实验档叠加。

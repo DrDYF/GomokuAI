@@ -62,12 +62,34 @@ bool VCFSearcher::prove(Board& board,vcf_detail::WinningPoints& points,Stone att
 
     const Stone defender=attacker==Stone::Black?Stone::White:Stone::Black;
     std::vector<Point> candidates;
-    board.appendCandidates(candidates);
     const int attackIndex=attacker==Stone::Black?0:1;
+    if(options_.rankAttacks) {
+        struct RankedAttack { Point move; int tier,score; };
+        std::vector<RankedAttack> ranked;
+        const auto launches=points.fourLaunches(attacker);
+        if(interrupted()) { aborted_=true; return false; }
+        for(int id=0;id<vcf_detail::Size*vcf_detail::Size;++id) if(launches.test(id)) {
+            if(!tick()) return false;
+            const Point p{id%vcf_detail::Size,id/vcf_detail::Size};
+            const auto& shape=evaluator_.analyzeMove(board,p)[attackIndex];
+            // 棋型只决定先查哪条线；胜证仍由实落后的成五点和反杀检查决定。
+            const int tier=shape.openFours || shape.fours>1 ? 0 : shape.threes>0 ? 1 : 2;
+            ranked.push_back({p,tier,shape.score});
+        }
+        std::stable_sort(ranked.begin(),ranked.end(),[](const RankedAttack& a,const RankedAttack& b) {
+            return a.tier!=b.tier ? a.tier<b.tier : a.score>b.score;
+        });
+        candidates.reserve(ranked.size());
+        for(const auto& attack:ranked) candidates.push_back(attack.move);
+    } else {
+        board.appendCandidates(candidates);
+    }
     for(Point attack:candidates) {
         if(!tick()) return false;
-        if(evaluator_.evaluateMovePair(board,attack)[attackIndex]<ShapeScore::BLOCKED_FOUR) continue;
+        if(!options_.rankAttacks && evaluator_.evaluateMovePair(board,attack)[attackIndex]<ShapeScore::BLOCKED_FOUR)
+            continue;
         if(!board.place(attack,attacker)) continue;
+        ++result_.attacksTried;
         points.update(attack,attacker,true);
 
         bool proof=false;

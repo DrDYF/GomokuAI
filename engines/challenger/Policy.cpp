@@ -29,15 +29,17 @@ int reduction(int normalDepth,int index) {
 bool configure(std::string_view name,SearchOptions& options) {
     SearchOptions base;
     if(name=="baseline") { options=base; return true; }
-    const bool rapfi=name=="rapfi-defense";
-    if(name!="deep" && name!="selective" && name!="attack" && name!="defense" && name!="challenge" && !rapfi)
+    const bool rapfiDefense=name=="rapfi-defense", rapfiAttack=name=="rapfi-attack";
+    const bool challenge=name=="challenge" || rapfiDefense || rapfiAttack;
+    if(name!="deep" && name!="selective" && name!="attack" && name!="defense" && !challenge)
         return false;
     base.maxDepth=24;
     base.stopBeforeNext=stopBeforeNext;
     if(name!="deep") base.reduceQuiet=reduction;
-    base.proveAttack=name=="attack" || name=="challenge" || rapfi;
-    base.filterDefense=name=="defense" || name=="challenge" || rapfi;
-    base.rapfiDefense=rapfi;
+    base.proveAttack=name=="attack" || challenge;
+    base.filterDefense=name=="defense" || challenge;
+    base.rapfiDefense=rapfiDefense;
+    base.rankVCFAttacks=rapfiAttack;
     options=base;
     return true;
 }

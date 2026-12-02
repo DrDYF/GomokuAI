@@ -61,6 +61,60 @@ void checkProof(const Board& board,const VCFResult& result,Stone attacker) {
     throw std::runtime_error("proof line ended without a win or terminal fork");
 }
 
+void checkRankedAttacks() {
+    for(Stone attacker:{Stone::Black,Stone::White}) {
+        const Stone defense=attacker==Stone::Black ? Stone::White : Stone::Black;
+        Board board;
+        for(int i=8;i<=10;++i) {
+            place(board,{i,11},attacker);
+            place(board,{11,i},attacker);
+        }
+        place(board,{7,11},defense);
+        place(board,{11,7},defense);
+        const auto hash=board.getHash();
+        require(bruteWins(board,attacker).empty(),"fixture already has a five");
+        const auto launches=vcf_detail::WinningPoints(board).fourLaunches(attacker);
+        for(int id=0;id<BoardConst::SIZE*BoardConst::SIZE;++id) {
+            const Point p{id%BoardConst::SIZE,id/BoardConst::SIZE};
+            if(!board.place(p,attacker)) {
+                require(!launches.test(id),"generated an occupied attack");
+                continue;
+            }
+            require(launches.test(id)==!bruteWins(board,attacker).empty(),
+                    "attack mask differs from independent placement");
+            require(board.undo(),"attack oracle failed to restore the board");
+        }
+        Evaluator evaluator;
+        VCFSearcher search(evaluator);
+        VCFOptions old; old.timeBudgetMs=2000;
+        VCFOptions ranked=old; ranked.rankAttacks=true;
+        const auto plain=search.find(board,attacker,old);
+        const auto ordered=search.find(board,attacker,ranked);
+        checkProof(board,plain,attacker);
+        checkProof(board,ordered,attacker);
+        require(ordered.move==Point(11,11) && ordered.attacksTried==1 && ordered.workUnits<plain.workUnits,
+                "ordered attacks wasted trials before a double winning point");
+
+        VCFOptions tiny=ranked; tiny.maxWorkUnits=1;
+        const auto bounded=search.find(board,attacker,tiny);
+        std::atomic<bool> cancel{true};
+        const auto cancelled=search.find(board,attacker,ranked,&cancel);
+        require(bounded.status==VCFStatus::Aborted && bounded.workUnits==1 && !bounded.move.isValid() &&
+                bounded.attackLine.empty() && cancelled.status==VCFStatus::Aborted && !cancelled.move.isValid(),
+                "budget or cancellation published a partial proof");
+        require(board.getHash()==hash,"ranked proof search changed the source board");
+
+        Board singleFour;
+        for(int x=4;x<=6;++x) place(singleFour,{x,7},attacker);
+        place(singleFour,{3,7},defense);
+        require(search.find(singleFour,attacker,ranked).status==VCFStatus::NotProven,
+                "a blockable four must not prove a win after ranking");
+        for(int x=4;x<=7;++x) place(board,{x,2},defense);
+        require(search.find(board,attacker,ranked).status==VCFStatus::NotProven,
+                "ranking treated an immediate opponent counter-win as a proof");
+    }
+}
+
 bool winsInTwoAttacks(Board& board,Stone attacker) {
     const Stone defender=attacker==Stone::Black?Stone::White:Stone::Black;
     if(!bruteWins(board,attacker).empty()) return true;
@@ -131,6 +185,7 @@ void checkHybrid() {
 
 int main() {
     checkWinningMasks();
+    checkRankedAttacks();
     checkHybrid();
     Board fork;
     for(int x=4;x<=6;++x) place(fork,Point(x,7),Stone::Black);
